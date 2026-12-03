@@ -12,6 +12,16 @@ const { prismaMock, shareMock } = vi.hoisted(() => ({
     teamMember: { findUnique: vi.fn() },
     tab: { findMany: vi.fn(), update: vi.fn() },
     template: { findMany: vi.fn() },
+    // Single-use store (lib/single-use.ts): a second insert of a key collides.
+    usedImpersonationToken: {
+      create: vi.fn(async ({ data }: { data: { nonce: string } }) => {
+        const g = globalThis as unknown as { __nonces?: Set<string> };
+        g.__nonces ??= new Set();
+        if (g.__nonces.has(data.nonce)) throw new Error("P2002");
+        g.__nonces.add(data.nonce);
+        return data;
+      }),
+    },
     $transaction: vi.fn(async (ops: unknown[]) => ops),
   },
 }));
@@ -296,6 +306,15 @@ describe("Dealbeam MCP server", () => {
     expect(second.isError).toBeFalsy();
     expect(shareMock).toHaveBeenCalledTimes(1);
     expect(shareMock.mock.calls[0][0]).toMatchObject({ sendEmail: true, senderUserId: USER });
+    shareMock.mockClear();
+
+    // The confirmation is spent: replaying it sends nothing.
+    const replay = await client.callTool({
+      name: "share_page",
+      arguments: { pageId: "p1", contacts, sendEmail: true, confirmToken: preview.confirmToken },
+    });
+    expect(replay.isError).toBe(true);
+    expect(shareMock).not.toHaveBeenCalled();
   });
 
   it("hides unexpected internal errors from the model", async () => {

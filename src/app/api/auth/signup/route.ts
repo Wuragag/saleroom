@@ -6,8 +6,22 @@ import { getStripe } from "@/lib/stripe";
 import { issueEmailVerification } from "@/lib/email-verification";
 import { withErrorHandler } from "@/lib/api-error";
 import { checkPassword, passwordProblemMessage } from "@/lib/password-policy";
+import { sendAccountExistsEmail } from "@/lib/email";
 
 const limiter = rateLimit({ limit: 3, window: "60s", prefix: "signup" });
+// At most one "you already have an account" email per address per hour, so
+// the signup form can't be used to flood someone's inbox.
+const existsNoticeLimiter = rateLimit({ limit: 1, window: "1h", prefix: "signup-exists" });
+
+/**
+ * The response for every accepted signup, new address or not. Answering
+ * "already exists" would let anyone test which emails have an account (and
+ * so which companies use Dealbeam); the owner of an existing account gets an
+ * email instead. The client signs in next: that succeeds only for a new
+ * account, so the oracle that remains costs a signup (3 a minute per IP)
+ * and a sign-in attempt per guess.
+ */
+const ACCEPTED = { ok: true } as const;
 
 /** Try to get Stripe — returns null if STRIPE_SECRET_KEY is not configured */
 function tryGetStripe() {
@@ -73,15 +87,24 @@ export const POST = withErrorHandler(async (request: Request) => {
       return NextResponse.json({ error: passwordProblemMessage(problem) }, { status: 400 });
     }
 
-    const existing = await prisma.user.findUnique({ where: { email: normalizedEmail } });
-    if (existing) {
-      return NextResponse.json(
-        { error: "An account with this email already exists" },
-        { status: 409 }
-      );
-    }
-
+    // Hash first on both paths so the response time doesn't tell them apart.
     const hashed = await bcrypt.hash(password, 12);
+
+    const existing = await prisma.user.findUnique({
+      where: { email: normalizedEmail },
+      select: { id: true },
+    });
+    if (existing) {
+      after(async () => {
+        try {
+          const { success: notify } = await existsNoticeLimiter.limit(normalizedEmail);
+          if (notify) await sendAccountExistsEmail(normalizedEmail);
+        } catch (err) {
+          console.error("[signup] account-exists email failed", err);
+        }
+      });
+      return NextResponse.json(ACCEPTED, { status: 201 });
+    }
 
     // Try to create Stripe customer — non-blocking if Stripe is not configured
     const stripe = tryGetStripe();
@@ -149,7 +172,7 @@ export const POST = withErrorHandler(async (request: Request) => {
       }
     });
 
-    return NextResponse.json(result, { status: 201 });
+    return NextResponse.json(ACCEPTED, { status: 201 });
   } catch (err) {
     console.error("Signup error:", err);
     return NextResponse.json(

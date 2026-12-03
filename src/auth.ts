@@ -11,8 +11,10 @@ import { verifyAndConsumeMfa } from "@/lib/mfa";
 import {
   SESSION_IDLE_TIMEOUT_S,
   SESSION_UPDATE_AGE_S,
+  SESSION_ABSOLUTE_MAX_MS,
   sessionPastAbsoluteLifetime,
 } from "@/lib/session-policy";
+import { isUsed, markUsed } from "@/lib/single-use";
 
 /**
  * Second sign-in step for users with two-factor authentication. The codes
@@ -199,6 +201,22 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       },
     }),
   ],
+  events: {
+    // Sign-out only clears the browser's cookie; a JWT copied elsewhere would
+    // stay valid until it expired. Record the session id so the recheck
+    // above refuses it (within SESSION_RECHECK_MS). The marker lives as long
+    // as the session could.
+    async signOut(message) {
+      const token = "token" in message ? message.token : null;
+      if (!token || typeof token.sid !== "string") return;
+      const authTime = typeof token.authTime === "number" ? token.authTime : Date.now();
+      try {
+        await markUsed("signout", token.sid, new Date(authTime + SESSION_ABSOLUTE_MAX_MS));
+      } catch (err) {
+        console.error("[auth] sign-out revocation failed", err);
+      }
+    },
+  },
   callbacks: {
     async jwt({ token, user, trigger }) {
       if (user) {
@@ -209,6 +227,9 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         token.sessionVersion = (user as any).sessionVersion ?? 0;
         token.authTime = Date.now();
+        // Stable id of this sign-in (Auth.js's own jti changes on every
+        // re-encode), so signing out can revoke this one session.
+        token.sid = globalThis.crypto.randomUUID();
 
         // Fetch team membership (deterministic: earliest joined)
         const membership = await prisma.teamMember.findFirst({
@@ -252,6 +273,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       // however active the session is. Tokens from before the policy get
       // their clock started now instead of being cut off at deploy.
       if (typeof token.authTime !== "number") token.authTime = now;
+      if (typeof token.sid !== "string") token.sid = globalThis.crypto.randomUUID();
       if (sessionPastAbsoluteLifetime(token.authTime, now)) return null;
       if (
         token.impersonatedBy &&
@@ -264,12 +286,18 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       // so Auth.js invalidates the session.
       const verifiedAt = typeof token.verifiedAt === "number" ? token.verifiedAt : 0;
       if (token.id && !user && now - verifiedAt > SESSION_RECHECK_MS) {
-        const current = await prisma.user.findUnique({
-          where: { id: token.id as string },
-          select: { sessionVersion: true },
-        });
+        const [current, signedOut] = await Promise.all([
+          prisma.user.findUnique({
+            where: { id: token.id as string },
+            select: { sessionVersion: true },
+          }),
+          isUsed("signout", token.sid as string),
+        ]);
         // Deleted account, or a password/email change since this was issued.
         if (!current || current.sessionVersion !== (token.sessionVersion ?? 0)) return null;
+        // This session was signed out: a copy of its cookie (stolen, or left
+        // in another tab) stops working at the next recheck.
+        if (signedOut) return null;
         if (token.impersonatedBy) {
           const admin = await prisma.user.findUnique({
             where: { id: token.impersonatedBy as string },

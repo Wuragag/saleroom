@@ -43,3 +43,19 @@ describe("share confirm token", () => {
     expect(verifyShareConfirm(undefined, S, "u1", "p1", ["a@x.co"], now)).toBe(false);
   });
 });
+
+describe("untrustedText markup defanging", () => {
+  it("breaks markdown images, links and raw HTML so a chat client renders nothing", () => {
+    const img = untrustedText("Hi ![x](https://evil.test/?d=secret)", 200)!;
+    expect(img).not.toMatch(/!\[/);
+    expect(img).not.toMatch(/\]\(/);
+    expect(untrustedText("[click](https://evil.test)", 200)).toBe("[click] (https://evil.test)");
+    expect(untrustedText("[a][1] [1]: https://evil.test", 200)).not.toMatch(/\]\[|\]:/);
+    expect(untrustedText('<img src="https://evil.test/p">', 200)).not.toMatch(/[<>]/);
+    expect(untrustedText("!![x](y)", 200)).not.toMatch(/!\[/);
+  });
+  it("leaves ordinary text alone", () => {
+    expect(untrustedText("Book a call (30 min)")).toBe("Book a call (30 min)");
+    expect(untrustedText("https://acme.com/pricing?x=1")).toBe("https://acme.com/pricing?x=1");
+  });
+});

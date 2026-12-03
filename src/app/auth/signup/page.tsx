@@ -29,6 +29,7 @@ export default function SignUpPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(false);
 
   // Live strength: length + letter/number/symbol mix → 0–3
@@ -44,6 +45,7 @@ export default function SignUpPage() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError("");
+    setNotice("");
 
     const trimmedName = name.trim();
     if (!trimmedName) {
@@ -79,8 +81,10 @@ export default function SignUpPage() {
     });
 
     if (signInRes?.error) {
+      // The signup API answers the same way when the address already has an
+      // account (no account enumeration); the owner got an email instead.
       setLoading(false);
-      router.push("/auth/signin");
+      setNotice(`If ${email} already has an account, we've sent it an email with a sign-in link.`);
     } else {
       router.push("/onboarding");
       router.refresh();
@@ -104,6 +108,18 @@ export default function SignUpPage() {
       </p>
 
       <form onSubmit={handleSubmit} className="mt-7 space-y-4">
+        {notice && !error && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="rounded-lg border border-border bg-info-subtle px-3 py-2.5 text-small text-info-subtle-foreground"
+          >
+            {notice}{" "}
+            <Link href="/auth/signin" className="font-medium underline">
+              Sign in
+            </Link>
+          </div>
+        )}
         {error && (
           <div
             id="signup-error"

@@ -636,6 +636,14 @@ claimed anywhere on the site.
 - **Secrets & billing** — Stripe webhooks are signature-verified; impersonation
   tokens are HMAC-signed, short-lived, and single-use; API keys and OAuth
   tokens are stored hashed and act strictly as their user (see §20).
+- **Credential and session revocation** — a password change, reset or admin
+  reset revokes every API key and OAuth grant
+  ([`src/lib/credential-revocation.ts`](../src/lib/credential-revocation.ts));
+  signing out records the session's id so a copied cookie is refused at the
+  next 5-minute recheck ([`src/auth.ts`](../src/auth.ts),
+  [`src/lib/single-use.ts`](../src/lib/single-use.ts)). Signup answers the same
+  way for new and existing addresses and emails the existing owner instead (no
+  account enumeration).
 - **Sanitizer canary** — DOMPurify's behaviour depends on the DOM it runs in,
   and a DOMPurify ≥ 3.4.7 / happy-dom pairing has been observed to return input
   *unsanitized* while reporting `isSupported`. `renderPubHtml` therefore pushes
@@ -697,8 +705,8 @@ AI assistants can work inside a rep's workspace through a
   / `OAuthToken` models, hashes only).
 - **Personal API keys** (Settings → Integrations, `ApiKey` model) — `dbk_…`
   secrets stored only as a SHA-256 hash with a display prefix, shown once,
-  revocable, max 10 per user, rate-limited per key
-  ([`src/lib/api-keys.ts`](../src/lib/api-keys.ts),
+  revocable, max 10 per user, rate-limited per key; creating one emails the
+  owner ([`src/lib/api-keys.ts`](../src/lib/api-keys.ts),
   [`api-keys-settings`](../src/components/api-keys-settings.tsx)). The settings
   tab includes ready-to-paste snippets for Claude Code, Cursor-style JSON
   configs and Claude Desktop (via `mcp-remote`).

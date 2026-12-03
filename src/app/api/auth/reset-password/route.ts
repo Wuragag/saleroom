@@ -6,6 +6,7 @@ import { hashToken, isWellFormedToken } from "@/lib/auth-tokens";
 import { sendPasswordChangedEmail } from "@/lib/email";
 import { withErrorHandler, safeJson } from "@/lib/api-error";
 import { checkPassword, passwordProblemMessage } from "@/lib/password-policy";
+import { revokeDelegatedAccessOps } from "@/lib/credential-revocation";
 import { recordAudit } from "@/lib/audit-log";
 
 const limiter = rateLimit({ limit: 5, window: "60s", prefix: "reset-password" });
@@ -73,7 +74,7 @@ export const POST = withErrorHandler(async (request: Request) => {
   // A reset is the "I may be compromised" path, so it ends everything the
   // old password let anyone hold: bumping sessionVersion invalidates every
   // signed-in session (within the recheck window), and the account's OAuth
-  // grants (claude.ai / ChatGPT connectors) are revoked. Using the emailed
+  // grants (claude.ai / ChatGPT connectors) and personal API keys are revoked. Using the emailed
   // link also proves the user controls the address.
   await prisma.$transaction([
     prisma.user.update({
@@ -84,10 +85,7 @@ export const POST = withErrorHandler(async (request: Request) => {
         ...(user.emailVerifiedAt ? {} : { emailVerifiedAt: new Date() }),
       },
     }),
-    prisma.oAuthToken.updateMany({
-      where: { userId: user.id, revokedAt: null },
-      data: { revokedAt: new Date() },
-    }),
+    ...revokeDelegatedAccessOps(user.id),
     // Single-use: the token goes with the change.
     prisma.passwordResetToken.delete({ where: { tokenHash } }),
   ]);

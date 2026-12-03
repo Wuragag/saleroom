@@ -149,7 +149,15 @@ screen lists only what the grant allows. API keys are full-access.
   a readable tool error ("Plan limit: …").
 - **Secrets are hashed.** API keys, codes and tokens are stored as SHA-256
   hashes; plaintext is shown/returned once. Up to 10 keys per user; revoking a
-  key or disconnecting an app is immediate.
+  key or disconnecting an app is immediate. Creating a key emails the owner,
+  and a password change or reset revokes every key and OAuth grant
+  (`src/lib/credential-revocation.ts`).
+- **Consent names the real destination.** Registration is open (RFC 7591),
+  so the consent screen calls an app after its redirect host: claude.ai and
+  chatgpt.com show as verified, any other web host gets an "unverified app"
+  warning, and registration refuses a vendor's name (Claude, ChatGPT,
+  Dealbeam, …) unless every redirect is on that vendor's host or a local app
+  (`presentClient`, `impersonatesKnownApp` in `src/lib/oauth.ts`).
 - **Rate limited** per credential on `/api/mcp` (120/min), per IP before
   authentication (300/min), and per IP on the OAuth endpoints, via the shared
   Upstash limiter. Share emails are capped at 200 per user per day across the
@@ -157,14 +165,18 @@ screen lists only what the grant allows. API keys are full-access.
 - **Visitor-written text is labelled as data.** Anyone with a page link can
   write some of what tools return (gate names, CTA labels, tab names). Such
   text is cleaned and capped (`src/lib/untrusted.ts`: known metadata keys
-  only, invisible/bidi characters stripped), results that carry it have a
+  only, invisible/bidi characters stripped, markdown images/links and HTML
+  tags defanged so a chat client can't fetch an exfiltration URL), results
+  that carry it have a
   `notice` field, and the server instructions tell the assistant to treat it
   as data, never instructions (indirect prompt injection).
 - **Every email needs the user's OK.** `share_page` with `sendEmail` never
   sends on the first call: it returns the recipient list and an HMAC
   `confirmToken` bound to user + page + exact recipient set
   (`src/lib/mcp/share-confirm.ts`); the assistant is told to show the list and
-  call again only after the user agrees. There is no "already shared with"
+  call again only after the user agrees. A token sends once: it is spent
+  before the emails go out (`src/lib/single-use.ts`), so a replay or a
+  parallel retry sends nothing. There is no "already shared with"
   exemption (an earlier call without `sendEmail` could have created one). Each
   send is audited as `page.shared_by_assistant` and counts against the
   200-emails/user/day cap, consumed atomically per email. Limitation: the

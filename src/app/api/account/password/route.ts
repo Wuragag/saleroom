@@ -8,6 +8,7 @@ import { refuseWhileImpersonating } from "@/lib/impersonation-guard";
 import { sendPasswordChangedEmail } from "@/lib/email";
 import { checkPassword, passwordProblemMessage } from "@/lib/password-policy";
 import { auditSession } from "@/lib/audit-log";
+import { revokeDelegatedAccessOps } from "@/lib/credential-revocation";
 
 // Failed current-password checks per user: a stolen session must not be a
 // free oracle for guessing the account password.
@@ -16,7 +17,8 @@ const passwordCheckLimiter = rateLimit({ limit: 5, window: "15m", prefix: "accou
 /**
  * PUT /api/account/password — { currentPassword, newPassword }
  *
- * Bumps sessionVersion, which signs out every other session of the account.
+ * Bumps sessionVersion, which signs out every other session of the account,
+ * and revokes the account's API keys and OAuth grants.
  * The client re-signs-in with the new password to keep its own session.
  */
 export const PUT = withErrorHandler(async (request: Request) => {
@@ -74,12 +76,19 @@ export const PUT = withErrorHandler(async (request: Request) => {
   }
 
   const hashed = await bcrypt.hash(newPassword, 12);
-  await prisma.user.update({
-    where: { id: userId },
-    data: { password: hashed, sessionVersion: { increment: 1 } },
-  });
+  // Also ends API keys and OAuth grants: a key minted from a stolen session
+  // must not outlive the password change (lib/credential-revocation.ts).
+  const [, keys, tokens] = await prisma.$transaction([
+    prisma.user.update({
+      where: { id: userId },
+      data: { password: hashed, sessionVersion: { increment: 1 } },
+    }),
+    ...revokeDelegatedAccessOps(userId),
+  ]);
 
-  await auditSession(session, "auth.password_changed", request);
+  await auditSession(session, "auth.password_changed", request, {
+    meta: { revokedApiKeys: keys.count, revokedOAuthTokens: tokens.count },
+  });
 
   try {
     await sendPasswordChangedEmail(user.email);

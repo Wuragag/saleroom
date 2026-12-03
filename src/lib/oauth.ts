@@ -10,6 +10,7 @@
  * oauth-server.ts.
  */
 import { createHash, randomBytes, timingSafeEqual } from "crypto";
+import { APP_NAME } from "@/lib/constants";
 
 export const ACCESS_TOKEN_PREFIX = "dbat_";
 export const REFRESH_TOKEN_PREFIX = "dbrt_";
@@ -93,6 +94,73 @@ export function isValidRedirectUri(uri: string): boolean {
   if (url.protocol === "http:") return LOOPBACK_HOSTS.has(url.hostname);
   // Private-use scheme (e.g. "myapp:/callback") — must be a real scheme.
   return /^[a-z][a-z0-9+.-]*:$/i.test(url.protocol);
+}
+
+// ── Client identity (consent screen) ────────────────────────────────────────
+
+/**
+ * Redirect hosts of the hosted assistants we know. Registration is open
+ * (RFC 7591, so claude.ai / ChatGPT can connect without setup), which means
+ * anyone can register a client called "Claude" that redirects to their own
+ * server, and phish a one-click consent (the 2026 "MCP OAuth" account
+ * takeovers). The redirect host is the one thing the code is bound to, so
+ * it, not the self-declared name, decides what the consent screen calls
+ * the app.
+ */
+export const KNOWN_CONNECTOR_HOSTS: Readonly<Record<string, string>> = {
+  "claude.ai": "Claude",
+  "claude.com": "Claude",
+  "chatgpt.com": "ChatGPT",
+  "chat.openai.com": "ChatGPT",
+};
+
+/** Names a self-registered client may only use from its vendor's hosts (or a local app). */
+const RESERVED_NAME = new RegExp(`claude|anthropic|chat\\s*gpt|openai|${APP_NAME}`, "i");
+
+export type RedirectKind = "known" | "local" | "web";
+
+/** Where an authorization sent to `uri` ends up. */
+export function redirectKind(uri: string): { kind: RedirectKind; vendor?: string; host: string } {
+  let url: URL;
+  try {
+    url = new URL(uri);
+  } catch {
+    return { kind: "web", host: "" };
+  }
+  if (url.protocol === "https:") {
+    const vendor = KNOWN_CONNECTOR_HOSTS[url.hostname.toLowerCase()];
+    return vendor ? { kind: "known", vendor, host: url.hostname } : { kind: "web", host: url.hostname };
+  }
+  // Loopback http or a private-use scheme: delivered to an app on the
+  // user's own machine, not to a remote server.
+  return { kind: "local", host: url.host || url.protocol.replace(/:$/, "") };
+}
+
+/** True when `name` borrows a reserved brand but a redirect goes to some other web host. */
+export function impersonatesKnownApp(name: string, redirectUris: readonly string[]): boolean {
+  if (!RESERVED_NAME.test(name)) return false;
+  return redirectUris.some((u) => redirectKind(u).kind === "web");
+}
+
+export interface ClientPresentation {
+  /** Name to show: the vendor's for a known host, else the registered name. */
+  displayName: string;
+  verified: boolean;
+  kind: RedirectKind;
+  host: string;
+}
+
+/** What the consent screen says about a client asking for `redirectUri`. */
+export function presentClient(clientName: string, redirectUri: string): ClientPresentation {
+  const r = redirectKind(redirectUri);
+  if (r.kind === "known") {
+    return { displayName: r.vendor!, verified: true, kind: r.kind, host: r.host };
+  }
+  // A reserved name on an unknown host (a client registered before the
+  // registration check, or a redirect added later) is shown for what it is.
+  const displayName =
+    r.kind === "web" && RESERVED_NAME.test(clientName) ? "Unverified app" : clientName;
+  return { displayName, verified: false, kind: r.kind, host: r.host };
 }
 
 /**
@@ -207,10 +275,19 @@ export function validateRegistration(body: unknown): RegistrationResult {
     return { ok: false, error: "invalid_client_metadata", description: "Only response_type=code is supported" };
   }
 
+  const clientName = str(b.client_name, 120) || "Unnamed app";
+  if (impersonatesKnownApp(clientName, redirectUris as string[])) {
+    return {
+      ok: false,
+      error: "invalid_client_metadata",
+      description: "client_name names another product; register under your own name",
+    };
+  }
+
   return {
     ok: true,
     client: {
-      clientName: str(b.client_name, 120) || "Unnamed app",
+      clientName,
       redirectUris: [...new Set(redirectUris as string[])],
       tokenEndpointAuthMethod: method as TokenEndpointAuthMethod,
       clientUri: httpsUrlOrEmpty(b.client_uri),
