@@ -72,13 +72,30 @@ Email/password authentication via NextAuth v5 with a JWT session strategy.
 
 - **Sign up** ([`/auth/signup`](../src/app/auth/signup/page.tsx)) — creates a user
   (bcrypt-hashed password) and a personal team. Onboarding starts immediately.
-- **Sign in** ([`/auth/signin`](../src/app/auth/signin/page.tsx)) — rate-limited to
-  5 failed attempts per email per minute to blunt brute-force.
-- **Forgot / reset password** — single-use, time-limited reset tokens emailed via
-  Resend (`PasswordResetToken` model).
+- **Sign in** ([`/auth/signin`](../src/app/auth/signin/page.tsx)) — only *failed*
+  attempts count: 5 per email+IP per 15 min, 20 per email per hour, 50 per day
+  (so a stranger can't lock an account out from one IP). Unknown emails still
+  run a bcrypt compare, so timing doesn't reveal registration. `callbackUrl`
+  must resolve same-origin ([`safe-redirect`](../src/lib/safe-redirect.ts)).
+- **Email verification** (`User.emailVerifiedAt`, `EmailVerificationToken`) — a
+  confirmation link is sent at sign-up and can be resent from Settings; it is
+  required to accept a team invite (not to sign in). Existing accounts were not
+  backfilled. A completed password reset also counts as verification.
+- **Forgot / reset password** — single-use, 1-hour reset tokens emailed via
+  Resend, stored only as SHA-256 hashes (`PasswordResetToken.tokenHash`). The
+  request does its work after the response, so neither body nor latency
+  reveals whether the email exists.
 - **Account settings** ([`/settings`](../src/app/settings/page.tsx)) — update
-  name/company/profile, change password (requires current password), and upload
-  an avatar (JPEG/PNG/WebP, ≤2 MB, stored in Vercel Blob).
+  name/company/profile, change password (requires current password,
+  rate-limited), and upload an avatar (JPEG/PNG/WebP, ≤2 MB, stored in Vercel
+  Blob). **Changing the email** needs the current password and only takes
+  effect when the new address clicks its confirmation link; the old address
+  is notified.
+- **Session revocation** — `User.sessionVersion` is stamped into the JWT and
+  re-checked every 5 minutes. Password change/reset, an admin reset and an
+  email change bump it, signing out every session (the settings page signs
+  the current tab straight back in). Reset also revokes the account's OAuth
+  grants.
 - **Session enrichment** — the JWT carries `teamId`, `teamRole`, `plan`,
   `planLimits`, and `isAdmin`. Admin status is always re-read from the database
   for privileged actions, never trusted from the token alone.
@@ -288,7 +305,10 @@ A shared, trackable close plan embedded in a deal page (`MutualActionPlan` +
 - Drag-to-reorder; buyers can watch progress in real time.
 
 API: [`/api/pages/[id]/map`](../src/app/api/pages/[id]/map/route.ts) and
-`/map/items`. Hook: [`src/hooks/use-map.ts`](../src/hooks/use-map.ts). Viewer:
+`/map/items` (seller). Buyers read and tick their items through
+[`/p/[slug]/map`](../src/app/p/[slug]/map/route.ts) and `/p/[slug]/map/toggle`,
+which apply the page's password/email gates (they live under `/p/` because
+that's where the gate cookies are scoped) and only toggle buyer-owned items. Hook: [`src/hooks/use-map.ts`](../src/hooks/use-map.ts). Viewer:
 [`map-viewer`](../src/components/map-viewer.tsx).
 
 ---
@@ -334,6 +354,10 @@ Deep, identity-aware engagement on published pages:
 - **Sessions** (`BuyerSession`) — visible-time duration, return-visit detection,
   per-session engagement score. Sessions resumed within 30 minutes are seeded
   with their accumulated duration/tab state so heartbeats never reset totals.
+  Starting a session returns a write token (HMAC of the session id,
+  [`buyer-write-token`](../src/lib/buyer-write-token.ts)) that heartbeats, event
+  batches and replay chunks must send as `x-buyer-token`, so a known session id
+  alone can't be written to. Writes stop once the page is unpublished.
 - **View notifications** — opt-in per page (`Page.notifyOnView`, toggle in the
   share modal): the owner gets an email when a new visitor session starts
   (throttled to 5/hour per page, sent post-response via `after()`).
@@ -466,9 +490,17 @@ API: [`/api/deals`](../src/app/api/deals/route.ts), `/api/deals/[id]`,
 
 - **Teams** with two roles: **OWNER** and **MEMBER** (`Team`, `TeamMember`).
 - **Email invites** (Pro+) — invite by email with a unique, expiring, single-use
-  token; the invitee must be signed in with the **invited email** to accept.
+  token (stored hashed, never returned by the API); the invitee must be signed
+  in with the **invited, verified email** to accept. A user belongs to one team,
+  so the invite page shows what happens to their current one: leaving a shared
+  team hands their pages/deals to its owner; a personal workspace with content
+  is deleted only after explicit consent; accepting is refused while that
+  workspace has a live paid subscription or while they own a team with other
+  members ([`team-membership`](../src/lib/team-membership.ts)).
 - **Member management** — owners can remove members and manage the roster; seat
-  count is plan-limited and enforced atomically on accept.
+  count is plan-limited and enforced atomically on accept. A removed member's
+  pages and deals in the team are reassigned to the owner (edit locks
+  released), and they lose access to the team's data immediately.
 - **Shared resources** — TEAM-visibility pages, the team template library, and
   synced blocks are shared across the team.
 
@@ -490,7 +522,10 @@ Stripe-powered subscriptions, owner-gated.
 - **Webhooks** ([`/api/webhooks/stripe`](../src/app/api/webhooks/stripe/route.ts))
   — signature-verified handling of checkout completion, subscription
   updates/cancellation, and payment success/failure; keeps the local
-  `Subscription` (plan, status, period) in sync.
+  `Subscription` (plan, status, period) in sync. Fields that moved in Stripe
+  API 2025-03-31 (item-level billing periods, `invoice.parent`
+  subscription id) are read in either shape
+  ([`stripe-fields`](../src/lib/stripe-fields.ts)).
 - **Status** ([`/api/billing/status`](../src/app/api/billing/status/route.ts)) and
   in-app [`billing-settings`](../src/components/billing-settings.tsx) /
   [`upgrade-prompt`](../src/components/upgrade-prompt.tsx).
@@ -511,6 +546,14 @@ A back-office at [`/admin`](../src/app/admin/page.tsx), gated by a database-back
 - **Imports** — monitor document-import jobs and retry failures.
 - **Impersonation** — sign in as a target user via a short-lived, signed,
   **single-use** token; an impersonation banner is shown throughout the session.
+  Admin accounts can't be impersonated; impersonated sessions end after 1 hour
+  or as soon as the impersonator loses admin; while impersonating, email and
+  password changes, API-key minting, OAuth consent, account deletion and the
+  admin console itself are refused
+  ([`impersonation-guard`](../src/lib/impersonation-guard.ts)).
+- **Audit log** (`AuditLog`) — impersonation (token issued + session started),
+  admin role changes and admin password resets
+  ([`audit-log`](../src/lib/audit-log.ts)).
 
 API under [`/api/admin/`](../src/app/api/admin/). Helpers:
 [`admin-auth`](../src/lib/admin-auth.ts),
@@ -587,7 +630,7 @@ claimed anywhere on the site.
   ownership (`avatars/{userId}-`, `logos/{pageId}-`, `covers/{pageId}-`,
   `brand-logos/{teamId}-` for teams being erased) — never a URL a user merely
   pasted into a page. JWT sessions re-verify that the user row still exists at
-  most every 10 minutes, so an erased account loses access on every device.
+  most every 5 minutes, so an erased account loses access on every device.
 
 Data model: [`prisma/schema.prisma`](../prisma/schema.prisma).
 
@@ -697,9 +740,9 @@ third-party analytics anywhere.
 - Google Fonts is loaded from `fonts.googleapis.com` at runtime on
   published pages (the website and app self-host); self-hosting the buyer
   fonts would remove that transfer.
-- No audit log for admin actions or impersonation; no email verification at
-  sign-up; share emails to buyers carry no unsubscribe header (they are
-  transactional, sent on the seller's behalf).
+- The audit log covers impersonation and admin user changes only (not
+  team-subscription edits or deletions); share emails to buyers carry no
+  unsubscribe header (they are transactional, sent on the seller's behalf).
 - Rate-limit keys in Upstash use raw IPs / emails (short-lived); hashing
   them would be cleaner.
 - Team OWNER transfer is required before an owner can delete their account;

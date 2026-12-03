@@ -5,11 +5,58 @@ Baseline at review time: `tsc --noEmit` clean, 315/315 vitest passing,
 `lint:design` clean. Not covered in this pass: AI/import pipeline, OAuth/MCP,
 admin and upload routes.
 
-Status legend: `[ ]` open · `[x]` fixed (add PR link)
+Status legend: `[ ]` open · `[x]` fixed (see "Fix status" for the commit)
+
+## Fix status (branch `claude/sweet-rubin-3z9aur`)
+
+Everything below except the two open items has been fixed. Verified on each
+commit with `tsc --noEmit`, vitest (354 tests by the last commit), `lint:design`
+and ESLint; the last commit also passed `next build`. Migrations were
+checked against an empty Postgres and against a copy built the way prod was
+(`db push` drift), where the baseline is a no-op.
+
+| Commit | Items |
+|---|---|
+| `47ec9c6` | 1 (unique limiter prefixes), 2 (MAP behind gates, moved to `/p/[slug]/map`), 3 (ref cookie validated against `PageContact`), 5, A5 (failure-only per-account limits), A7 (dummy bcrypt compare), A11 (page-password cookie carries a signed expiry), A13 (platform IP headers first) |
+| `fb8d3a7` | Z1 (list scopes and PRIVATE access require current membership; removed member's work goes to the owner), Z5 (same-tenant check for page↔deal links), `forms/submissions` uses `accessiblePageWhere` |
+| `2d96018` | Migration history: idempotent baseline for the `db push` drift |
+| `260c85c` | A1 (email change needs the current password + confirmation from the new address), A2 (email verification; required for invite accept), A3 (`sessionVersion` revocation), A4/Z2/Z3 (no admin targets, 1h TTL, re-check of the impersonator, AuditLog, sensitive actions refused while impersonating), A6, A8, A9 (hashed tokens, migrated in place), A10 (refresh reuse revokes the grant), A12 (email fails closed in prod), 4 (invite accept: consent + blocked while the old workspace is on a paid plan), plus HTML escaping in all emails |
+| `ef223ae` | Z4 (per-session write token for buyer writes), 6 (+ invoice subscription id moved in API 2025-03-31, so `invoice.paid` / `payment_failed` had silently stopped working), minor items, tabViews validation, `npm audit` |
+
+Product decisions taken while fixing (revisit if wrong):
+- Invite accept refuses while the user's old workspace has a live paid
+  subscription, and asks for explicit consent before deleting one with content.
+- A member who is removed or leaves hands their pages/deals in that team to the
+  (earliest) owner.
+- Email verification is not backfilled: existing users stay unverified until
+  they click a link (resend in Settings or on the invite page). It is required
+  only to accept an invite, not to sign in. A password reset also verifies.
+
+Still open:
+- **zod 3 → 4** (`npm audit` high: memory exhaustion validating oversized
+  constrained collections). It's a major upgrade and the MCP tool schemas use
+  zod, so it needs its own change. Remaining audit entries: `next` →
+  bundled postcss (build-time only; fix requires Next 16), happy-dom ≤ 20.14.6
+  (SSRF/code execution via iframe/stylesheet/script loading, all of which
+  `pub-html.ts` and `@tiptap/html` disable; 21.x is outside `@tiptap/html`'s
+  peer range).
+- **DOMPurify stays at 3.4.7.** Every release from 3.4.8 on (3.5.1 included)
+  leaves `onerror` and similar attributes in place under happy-dom 20 *and*
+  21: it reads `nodeName`/`attributes` through cached prototype getters that
+  happy-dom doesn't serve. The `pub-html` canary catches this (all pages
+  would render the fallback). 3.4.7's advisories cover `setConfig`,
+  `IN_PLACE`, `SAFE_FOR_TEMPLATES`, `CUSTOM_ELEMENT_HANDLING` and Trusted
+  Types, none of which we use. Re-test before every DOMPurify or happy-dom bump.
+- Runtime type-checking of request bodies is done for every route touched
+  here, but not repo-wide (see "Hardening" below).
+- Buyer session *creation* is not gated on the page password / email gate
+  (the gate cookies are scoped to `/p/`), so anyone with a page id can create
+  empty sessions. Analytics noise only, rate-limited; writes into a session now
+  need its token.
 
 ## Important
 
-- [ ] **1. Rate limiters share one counter in production.** `rateLimit()` defaults
+- [x] **1. Rate limiters share one counter in production.** `rateLimit()` defaults
   the Upstash prefix to `"rl"` (`src/lib/rate-limit.ts:127`), and the key is
   `prefix:IP:window`. 14 limiters (60s window, keyed by IP) share no prefix:
   analytics view/event, buyer session/events/heartbeat, forms submit, page
@@ -19,17 +66,17 @@ Status legend: `[ ]` open · `[x]` fixed (add PR link)
   shared office IP. Invisible locally (in-memory fallback keeps one Map per
   limiter). Fix: give every limiter a unique prefix (or make `prefix` required).
 
-- [ ] **2. MAP bypasses password / email gates.** `GET /api/map/[slug]` and
+- [x] **2. MAP bypasses password / email gates.** `GET /api/map/[slug]` and
   `POST /api/map/[slug]/toggle` only check `published`
   (`src/app/api/map/[slug]/route.ts:11`). Anyone with the slug can read the
   Mutual Action Plan and toggle buyer items without passing the gate.
 
-- [ ] **3. Email gate accepts any cookie value.** `src/app/p/[slug]/page.tsx:116`
+- [x] **3. Email gate accepts any cookie value.** `src/app/p/[slug]/page.tsx:116`
   only checks that a `db_ref_<pageId>` cookie exists; it never validates the
   value against `PageContact.refToken`. `pageId` is already sent to the client
   as a gate prop. (Password gate is fine — HMAC-verified.)
 
-- [ ] **4. Accepting an invite silently deletes the user's old workspace.**
+- [x] **4. Accepting an invite silently deletes the user's old workspace.**
   `src/app/api/team/invite/accept/route.ts:129-143` deletes all pages and deals
   of the personal team; `accept-invite-card.tsx` shows no warning. If the old
   team has an active Stripe subscription, the `Subscription` row cascades away
@@ -38,34 +85,34 @@ Status legend: `[ ]` open · `[x]` fixed (add PR link)
 
 ## Medium
 
-- [ ] **5. Public write paths ignore publish state.**
+- [x] **5. Public write paths ignore publish state.**
   - `forms/submit` accepts submissions for unpublished pages and for a `formId`
     not present on the page (`src/app/api/forms/submit/route.ts:58`).
   - `pages/[id]/gate` writes a `PageContact` for pages that are unpublished or
     have no email gate (`route.ts:64`); the Contacts-book guard above it doesn't
     cover this upsert.
 
-- [ ] **6. Stripe period dates may be stored as 1970.** The webhook reads
+- [x] **6. Stripe period dates may be stored as 1970.** The webhook reads
   `sub.current_period_start/end` (`src/app/api/webhooks/stripe/route.ts:85`),
   but in the installed SDK (stripe v20.4) these live only on subscription
   items. With `?? 0`, a subscription set to cancel shows "ends Jan 1, 1970".
 
 ## Minor
 
-- [ ] 16 route handlers don't use `withErrorHandler` (billing, import, `map/*`,
+- [x] 16 route handlers don't use `withErrorHandler` (billing, import, `map/*`,
   `tour`, `ai-chat`, `pages/[id]/auth`, …); `map/toggle` returns 500 on bad JSON.
-- [ ] `tabs/[tabId]` PUT doesn't type-check `name` / `content`.
-- [ ] `forms/submissions` re-implements `accessiblePageWhere` inline.
-- [ ] ESLint warns on hex in `pub-gate.tsx` / `pub-cover.tsx` while
+- [x] `tabs/[tabId]` PUT doesn't type-check `name` / `content`.
+- [x] `forms/submissions` re-implements `accessiblePageWhere` inline.
+- [x] ESLint warns on hex in `pub-gate.tsx` / `pub-cover.tsx` while
   `lint:design` exempts them — the two linters' exemption lists have drifted.
-- [ ] `npm audit`: 28 vulnerabilities (2 critical, 10 high) — not yet triaged
+- [x] `npm audit`: 28 vulnerabilities (2 critical, 10 high) — not yet triaged
   for runtime reachability.
 
 Suggested order: 1, 2, 3 first (small, buyer-facing). 4 after the product call.
 
 ## Other
 
-- [ ] **Migration history can't build a fresh database.**
+- [x] **Migration history can't build a fresh database.**
   `prisma migrate deploy` on an empty Postgres fails at
   `20260730000001_contacts_companies` with `relation "PageContact" does not
   exist` — no migration ever creates `PageContact` (it was presumably
@@ -107,10 +154,10 @@ zod (MCP tools), or first goes through a `findUnique`-based ACL check
 unchecked `itemId` to `findFirst`, but it is scoped to that page's MAP and the
 following `update` by unique id rejects objects (→ 500, no data impact).
 
-- [ ] Hardening: many routes cast bodies with `as { … }` and never check types
+- [ ] *(partly done)* Hardening: many routes cast bodies with `as { … }` and never check types
   at runtime; non-string input surfaces as a 500 instead of a 400. Adopt zod
   (already a dependency, used by MCP) for public route bodies.
-- [ ] `buyer/session/[sessionId]` PATCH writes `tabViews[].tabId` / `tabName`
+- [x] `buyer/session/[sessionId]` PATCH writes `tabViews[].tabId` / `tabName`
   without type or length checks (parameterized, so not SQLi — but unbounded
   strings from an unauthenticated endpoint).
 
@@ -121,7 +168,7 @@ first pass; the rest are from the audit pass and not independently re-checked.
 
 ### High
 
-- [ ] **A1. Account takeover via email change (verified).**
+- [x] **A1. Account takeover via email change (verified).**
   `src/app/api/account/profile/route.ts:42-67` changes the account email with
   no current password and no confirmation of the new address. Anyone holding a
   session (stolen cookie, an impersonating admin, a shared laptop) sets
@@ -132,25 +179,25 @@ first pass; the rest are from the audit pass and not independently re-checked.
 
 ### Medium
 
-- [ ] **A2. No email verification anywhere (verified: no `emailVerified` in
+- [x] **A2. No email verification anywhere (verified: no `emailVerified` in
   schema).** The invite email-binding check can be satisfied by signing up as
   (or changing your email to — A1) the invitee's address before they register.
   Also allows pre-registering a victim's address.
   Fix: `emailVerified`, required at invite accept and for email changes.
-- [ ] **A3. Password change/reset doesn't revoke sessions.** JWT is the default
+- [x] **A3. Password change/reset doesn't revoke sessions.** JWT is the default
   30-day lifetime (`src/auth.ts:216`); the periodic check only confirms the user
   row exists (`auth.ts:139-154`). Stolen sessions, API keys and OAuth refresh
   tokens keep working after a reset.
   Fix: `sessionVersion`/`passwordChangedAt` checked in the `jwt` callback; on
   reset revoke OAuth tokens and offer to revoke API keys.
-- [ ] **A4. Impersonation is unrestricted and unaudited (target check
+- [x] **A4. Impersonation is unrestricted and unaudited (target check
   verified).** `admin/impersonate/[userId]/route.ts` never checks the target's
   `isAdmin`, so admin A can act as admin B. Impersonated sessions are normal
   30-day JWTs, can change email (A1) / mint API keys / approve OAuth apps, and
   nothing is logged (no audit model).
   Fix: refuse admin targets; ~1h expiry for impersonated sessions; block
   email/password/API-key/OAuth actions when `impersonatedBy` is set; audit log.
-- [ ] **A5. Sign-in throttling is weak and enables lockout.** `auth.ts:10,71`:
+- [x] **A5. Sign-in throttling is weak and enables lockout.** `auth.ts:10,71`:
   5/min per email counts successes too, no backoff (~7,200 guesses/account/day
   against an 8-char minimum). Anyone can keep a victim locked out by sending
   junk attempts for their email.
@@ -159,29 +206,29 @@ first pass; the rest are from the audit pass and not independently re-checked.
 
 ### Low
 
-- [ ] **A6. Open redirect after sign-in (verified).** `auth/signin/page.tsx:83`
+- [x] **A6. Open redirect after sign-in (verified).** `auth/signin/page.tsx:83`
   accepts `callbackUrl=/\evil.com` (starts with `/`, not `//`);
   `new URL("/\\evil.com", origin)` resolves to `https://evil.com/`, and the Next
   app router hard-navigates external URLs. Phishing: a real Dealbeam sign-in
   link that lands on an attacker page after login.
   Fix: `new URL(raw, location.origin)` and require same origin.
-- [ ] A7. Sign-in timing reveals registered emails (unknown email skips bcrypt,
+- [x] A7. Sign-in timing reveals registered emails (unknown email skips bcrypt,
   `auth.ts:78`); forgot-password awaits Resend only for real users. Fix: dummy
   bcrypt compare; send mail in the background. (Signup/email-change 409s leak
   existence anyway.)
-- [ ] A8. `account/password` current-password check has no rate limit.
-- [ ] A9. Password-reset and invite tokens stored in plaintext
+- [x] A8. `account/password` current-password check has no rate limit.
+- [x] A9. Password-reset and invite tokens stored in plaintext
   (`forgot-password/route.ts:41`, `team/invite/route.ts:75`). Store SHA-256, as
   API keys and OAuth already do.
-- [ ] A10. OAuth refresh-token reuse isn't treated as theft
+- [x] A10. OAuth refresh-token reuse isn't treated as theft
   (`oauth-server.ts:239-251`). On reuse of a rotated token, revoke the whole
   user+client chain.
-- [ ] A11. Page-password cookie has no server-side expiry (HMAC of id+hash, no
+- [x] A11. Page-password cookie has no server-side expiry (HMAC of id+hash, no
   timestamp) and is compared with `!==`. Add expiry to the MAC;
   `timingSafeEqual`.
-- [ ] A12. Without `RESEND_API_KEY`, reset/invite links are written to logs
+- [x] A12. Without `RESEND_API_KEY`, reset/invite links are written to logs
   (`lib/email.ts:14`). Fail closed in production.
-- [ ] A13. IP limiters trust the first `X-Forwarded-For` entry (unverified —
+- [x] A13. IP limiters trust the first `X-Forwarded-For` entry (unverified —
   safe only if the platform overwrites it; Vercel likely does).
 - Info: OAuth scopes are advisory — every token carries full user permissions.
 
@@ -206,7 +253,7 @@ Most handlers are correctly scoped through `checkPageAccess` /
 
 ### High
 
-- [ ] **Z1. Removed team members keep access to the team's data (verified).**
+- [x] **Z1. Removed team members keep access to the team's data (verified).**
   `team/members/[id]` DELETE removes only the `TeamMember` row; the rep's pages
   and deals keep the team's `teamId`. With no team, `getUserTeamId` returns null
   and every fallback becomes "rows I created/own", ignoring `teamId`:
@@ -234,21 +281,21 @@ Most handlers are correctly scoped through `checkPageAccess` /
 
 ### Medium
 
-- [ ] Z2. Admin can impersonate another admin — same as A4 (verified).
-- [ ] Z3. `impersonatedBy` is never read by any route, so impersonated
+- [x] Z2. Admin can impersonate another admin — same as A4 (verified).
+- [x] Z3. `impersonatedBy` is never read by any route, so impersonated
   sessions can mint API keys, approve OAuth apps and change the email (A1) —
   durable access that outlives the impersonation and the admin's demotion. The
   jwt callback never re-checks the impersonator. See A4 for the fix.
 
 ### Low
 
-- [ ] Z4. Public buyer writes (`buyer/session/[sessionId]` PATCH, `buyer/events`,
+- [x] Z4. Public buyer writes (`buyer/session/[sessionId]` PATCH, `buyer/events`,
   `buyer/session/[sessionId]/recording`) accept any session id, don't re-check
   `published`, and recording's "larger chunk wins" lets anyone with a session id
   overwrite a real replay chunk with forged rrweb events. Ids are cuid (not
   sequential, but not secret). Fix: per-session HMAC write token issued at
   session start, required on every write.
-- [ ] Z5. Deal↔room linking (`deals/[id]/rooms`, `deals` POST with `pageId`, MCP
+- [x] Z5. Deal↔room linking (`deals/[id]/rooms`, `deals` POST with `pageId`, MCP
   `create_deal` / `link_page`, `create_page` with `dealId`) never checks
   `page.teamId === deal.teamId` — only reachable with multiple memberships,
   which invite-accept mostly prevents (unverified reachability).

@@ -102,7 +102,7 @@ result is returned both as readable JSON text and as `structuredContent`.
 | `update_deal` | Rename, company, value, close date, stage move, WON/LOST/OPEN. |
 | `add_deal_comment` | Team-only note. |
 | `add_stakeholder` | Buyer-side person on a deal. |
-| `link_page_to_deal` | Attach an existing page to a deal. |
+| `link_page_to_deal` | Attach an existing page to a deal (page and deal must belong to the same team, or both be teamless). |
 | `list_contacts` / `list_companies` | The canonical buyer book with warmth. |
 | `search` / `fetch` | Two-step find-then-read over pages and deals (the contract ChatGPT connectors use). |
 
@@ -125,7 +125,7 @@ contain a node the editor doesn't know.
 | `POST /api/oauth/register` | Dynamic client registration. Open (that's how connectors onboard); a client can't do anything until a user approves it; PKCE is mandatory. Redirect URIs must be https, loopback http, or a private scheme, no fragments. |
 | `GET /oauth/authorize` | Consent page (signed-in users; middleware preserves the query through sign-in). Unknown client / unregistered redirect never redirects; other errors go back to the client per RFC 6749. |
 | `POST /api/oauth/authorize` | The consent decision. Re-validates everything, mints a single-use 10-minute code, returns the redirect URL (navigated by JS so the CSP `form-action` rule isn't tripped). |
-| `POST /api/oauth/token` | `authorization_code` (PKCE verified, code consumed atomically, replay revokes the tokens it issued) and `refresh_token` (rotating). Access tokens live 1 h, refresh tokens 30 days. Public clients (`none`) and `client_secret_basic/post` supported. |
+| `POST /api/oauth/token` | `authorization_code` (PKCE verified, code consumed atomically, replay revokes the tokens it issued) and `refresh_token` (rotating; presenting an already-rotated refresh token is treated as theft and revokes every token for that user + client). Access tokens live 1 h, refresh tokens 30 days. Public clients (`none`) and `client_secret_basic/post` supported. |
 | `POST /api/oauth/revoke` | RFC 7009. |
 | `GET/DELETE /api/account/connected-apps[/:clientId]` | The user's live grants; disconnect revokes every token for that app. |
 
