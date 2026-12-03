@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { rateLimit, getClientIp } from "@/lib/rate-limit";
 import { withErrorHandler } from "@/lib/api-error";
 
-const limiter = rateLimit({ limit: 20, window: "60s" });
+const limiter = rateLimit({ limit: 20, window: "60s", prefix: "analytics-view-duration" });
 
 export const PATCH = withErrorHandler(async (
   req: Request,

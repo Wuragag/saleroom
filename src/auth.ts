@@ -4,10 +4,21 @@ import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { getTeamPlan, PLAN_LIMITS } from "@/lib/plan-limits";
 import { verifyImpersonateToken } from "@/lib/impersonation";
-import { rateLimit } from "@/lib/rate-limit";
+import { rateLimit, getClientIp } from "@/lib/rate-limit";
 
-// Rate limit sign-in: 5 failed attempts per email per minute
-const signInLimiter = rateLimit({ limit: 5, window: "60s" });
+// Sign-in throttling counts FAILED attempts only (a correct password never
+// burns budget), in escalating windows that approximate exponential backoff:
+//  - per account + IP: 5 failures / 15 min — stops a single guesser fast;
+//  - per account: 20 / hour and 50 / day — caps distributed guessing, while
+//    an attacker spamming junk for someone else's email has to sustain 20+
+//    failures an hour (from many IPs) to keep them locked out.
+const signInFailuresAcctIp = rateLimit({ limit: 5, window: "15m", prefix: "signin-fail-acct-ip" });
+const signInFailuresAcctHour = rateLimit({ limit: 20, window: "1h", prefix: "signin-fail-acct-h" });
+const signInFailuresAcctDay = rateLimit({ limit: 50, window: "1d", prefix: "signin-fail-acct-d" });
+
+// Compared against when the email has no account, so a miss costs the same
+// bcrypt time as a wrong password and response timing can't enumerate users.
+const DUMMY_HASH = "$2b$12$azhdriSbubHfpCuQ20WdUuz3roHjY.DFw0GqNDTokKO.RtR9Q/tmy";
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
   providers: [
@@ -17,7 +28,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         password: { label: "Password", type: "password" },
         impersonateToken: { label: "Impersonate Token" },
       },
-      async authorize(credentials) {
+      async authorize(credentials, request) {
         // ── Impersonation path ──────────────────────────────────────────────
         if (credentials?.impersonateToken) {
           const payload = verifyImpersonateToken(
@@ -67,21 +78,31 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
 
         const normalizedEmail = (credentials.email as string).toLowerCase().trim();
 
-        // Rate limit by email to prevent brute-force
-        const { success } = await signInLimiter.limit(`signin:${normalizedEmail}`);
-        if (!success) return null;
+        const ip = request ? getClientIp(request) : "unknown";
+        const acctIpKey = `${normalizedEmail}|${ip}`;
+        const budgets = await Promise.all([
+          signInFailuresAcctIp.check(acctIpKey),
+          signInFailuresAcctHour.check(normalizedEmail),
+          signInFailuresAcctDay.check(normalizedEmail),
+        ]);
+        if (budgets.some((b) => !b.success)) return null;
 
         const user = await prisma.user.findUnique({
           where: { email: normalizedEmail },
         });
 
-        if (!user || !user.password) return null;
-
         const valid = await bcrypt.compare(
-          credentials.password as string,
-          user.password
+          String(credentials.password),
+          user?.password ?? DUMMY_HASH
         );
-        if (!valid) return null;
+        if (!user || !user.password || !valid) {
+          await Promise.all([
+            signInFailuresAcctIp.limit(acctIpKey),
+            signInFailuresAcctHour.limit(normalizedEmail),
+            signInFailuresAcctDay.limit(normalizedEmail),
+          ]);
+          return null;
+        }
 
         return {
           id: user.id,

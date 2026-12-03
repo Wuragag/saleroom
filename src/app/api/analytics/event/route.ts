@@ -4,7 +4,7 @@ import { rateLimit, getClientIp } from "@/lib/rate-limit";
 import { withErrorHandler } from "@/lib/api-error";
 import { isBotUserAgent } from "@/lib/bot-detect";
 
-const limiter = rateLimit({ limit: 30, window: "60s" });
+const limiter = rateLimit({ limit: 30, window: "60s", prefix: "analytics-event" });
 
 export const POST = withErrorHandler(async (req: Request) => {
   // Keep crawlers/preview fetchers out of analytics (200 so clients stay silent)

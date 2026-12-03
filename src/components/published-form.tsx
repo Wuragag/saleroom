@@ -5,11 +5,18 @@ import { useEffect } from "react";
 interface PublishedFormHydratorProps {
   pageId: string;
   accentColor: string;
+  /**
+   * Seller preview: show the success state without submitting. Drafts don't
+   * accept submissions, and a seller testing their own form shouldn't create
+   * a real lead.
+   */
+  preview?: boolean;
 }
 
 export function PublishedFormHydrator({
   pageId,
   accentColor,
+  preview = false,
 }: PublishedFormHydratorProps) {
   useEffect(() => {
     const formBlocks = document.querySelectorAll<HTMLDivElement>(
@@ -69,11 +76,13 @@ export function PublishedFormHydrator({
           });
 
           try {
-            const res = await fetch("/api/forms/submit", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ pageId, formId, data }),
-            });
+            const res = preview
+              ? { ok: true }
+              : await fetch("/api/forms/submit", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ pageId, formId, data }),
+                });
 
             const resetBtn = () => {
               if (submitBtn) {
@@ -159,7 +168,7 @@ export function PublishedFormHydrator({
     return () => {
       controllers.forEach((c) => c.abort());
     };
-  }, [pageId, accentColor]);
+  }, [pageId, accentColor, preview]);
 
   return null;
 }

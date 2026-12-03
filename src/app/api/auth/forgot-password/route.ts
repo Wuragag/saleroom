@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { sendPasswordResetEmail } from "@/lib/email";
 import { rateLimit, getClientIp } from "@/lib/rate-limit";
 
-const limiter = rateLimit({ limit: 3, window: "60s" });
+const limiter = rateLimit({ limit: 3, window: "60s", prefix: "forgot-password" });
 
 export async function POST(request: Request) {
   // Rate limit: 3 password-reset requests per minute per IP

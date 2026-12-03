@@ -3,7 +3,6 @@ import type { Metadata } from "next";
 import { prisma } from "@/lib/prisma";
 import { notFound, redirect } from "next/navigation";
 import { cookies } from "next/headers";
-import crypto from "crypto";
 import { APP_NAME } from "@/lib/constants";
 import { TabbedPageView } from "@/components/tabbed-page-view";
 import { getBgHex, getFontStyle, getAccentColor } from "@/lib/page-styles";
@@ -22,6 +21,7 @@ import { getTeamBrandKit } from "@/lib/brand-kit";
 import { getTeamPlan, PLAN_LIMITS } from "@/lib/plan-limits";
 import { parseDocJson, renderPubHtml } from "@/lib/pub-html";
 import { serializeMap } from "@/lib/map-serialize";
+import { buyerGateState } from "@/lib/page-gate";
 
 // This route renders per request: it reads cookies (ref + password tokens)
 // and search params, which opt Next out of static caching regardless of
@@ -104,16 +104,16 @@ export default async function PublishedPage({
   // page — a searchParams-conditional redirect() here didn't consistently
   // take effect once `revalidate` was in play.
 
-  // Read existing ref cookie (set by /api/ref on a prior visit). Fall back to
-  // the legacy `sr_` cookie name (pre-Dealbeam rebrand) so in-flight refs survive.
+  // Gate state. The ref cookie (set by /api/ref or the email gate) only
+  // counts when it is a real PageContact token for this page — a cookie of
+  // the right name with any value must not open the gate. The password
+  // cookie is an expiring HMAC (see src/lib/page-gate.ts).
   const cookieStore = await cookies();
-  const refToken: string | null =
-    cookieStore.get(`db_ref_${page.id}`)?.value ??
-    cookieStore.get(`sr_ref_${page.id}`)?.value ??
-    null;
+  const gate = await buyerGateState(page, cookieStore);
+  const refToken = gate.refToken;
 
   // ── Email gate ──
-  if (page.requireEmail && !refToken) {
+  if (!gate.emailOk) {
     // No valid ref → show email gate, themed like the page behind it
     const { EmailGate } = await import("@/components/email-gate");
     return (
@@ -133,18 +133,9 @@ export default async function PublishedPage({
     );
   }
 
-  // Password gate — HMAC with server secret so DB leak alone can't forge tokens
-  if (page.password) {
-    const token = cookieStore.get(`page_auth_${page.id}`)?.value;
-    const secret = process.env.AUTH_SECRET || process.env.NEXTAUTH_SECRET;
-    if (!secret) throw new Error("AUTH_SECRET or NEXTAUTH_SECRET must be set");
-    const expected = crypto
-      .createHmac("sha256", secret)
-      .update(`${page.id}:${page.password}`)
-      .digest("hex");
-    if (token !== expected) {
-      redirect(`/p/${page.slug}/password`);
-    }
+  // ── Password gate ──
+  if (!gate.passwordOk) {
+    redirect(`/p/${page.slug}/password`);
   }
 
   const bgHex = getBgHex(page.background);

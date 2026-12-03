@@ -3,7 +3,7 @@ import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { rateLimit, getClientIp } from "@/lib/rate-limit";
 
-const limiter = rateLimit({ limit: 5, window: "60s" });
+const limiter = rateLimit({ limit: 5, window: "60s", prefix: "reset-password" });
 
 export async function POST(request: Request) {
   // Rate limit: 5 reset attempts per minute per IP

@@ -14,7 +14,7 @@ import { rateLimit, getClientIp } from "@/lib/rate-limit";
 import { withErrorHandler } from "@/lib/api-error";
 
 // Rate limit: 30 event batches per minute per IP
-const limiter = rateLimit({ limit: 30, window: "60s" });
+const limiter = rateLimit({ limit: 30, window: "60s", prefix: "buyer-events" });
 
 const ALLOWED_TYPES = new Set([
   "PAGE_LOAD",

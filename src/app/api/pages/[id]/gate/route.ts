@@ -4,9 +4,10 @@ import { cookies } from "next/headers";
 import { prisma } from "@/lib/prisma";
 import { rateLimit, getClientIp } from "@/lib/rate-limit";
 import { upsertContactFromActivity } from "@/lib/contacts";
-import { withErrorHandler } from "@/lib/api-error";
+import { withErrorHandler, safeJson } from "@/lib/api-error";
+import { refCookieName } from "@/lib/page-gate";
 
-const limiter = rateLimit({ limit: 10, window: "60s" });
+const limiter = rateLimit({ limit: 10, window: "60s", prefix: "email-gate" });
 
 /**
  * POST /api/pages/[id]/gate
@@ -25,11 +26,13 @@ export const POST = withErrorHandler(async (
     }
 
     const { id: pageId } = await params;
-    const body = await req.json();
-    const email = (body.email as string)?.trim().toLowerCase();
-    const name = (body.name as string)?.trim() || null;
+    const body = await safeJson<{ email?: unknown; name?: unknown }>(req);
+    const email =
+      typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
+    const name =
+      typeof body?.name === "string" ? body.name.trim().slice(0, 120) || null : null;
 
-    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    if (!email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       return NextResponse.json({ error: "Invalid email" }, { status: 400 });
     }
 
@@ -45,20 +48,20 @@ export const POST = withErrorHandler(async (
       },
     });
 
-    if (!page) {
+    // Only pages actually serving an email gate accept a signup: this route
+    // is unauthenticated, so an arbitrary page id (a draft, or a page with no
+    // gate) must not be a write path into its PageContacts or the team's
+    // Contacts book.
+    if (!page || !page.published || !page.requireEmail) {
       return NextResponse.json({ error: "Page not found" }, { status: 404 });
     }
 
     // An email-gate signup is a capture moment — mirror it into the canonical
     // Contacts book (fire-safe, adds no failure mode to this public route).
-    // Only for pages actually serving a gate: this route is unauthenticated,
-    // so an arbitrary page id must not be a write path into a team's book.
-    if (page.requireEmail && page.published) {
-      await upsertContactFromActivity(
-        { teamId: page.teamId, userId: page.userId },
-        { email, name }
-      );
-    }
+    await upsertContactFromActivity(
+      { teamId: page.teamId, userId: page.userId },
+      { email, name }
+    );
 
     // Upsert the contact
     const contact = await prisma.pageContact.upsert({
@@ -74,7 +77,7 @@ export const POST = withErrorHandler(async (
 
     // Set the ref cookie so future visits bypass the gate
     const cookieStore = await cookies();
-    cookieStore.set(`db_ref_${pageId}`, contact.refToken, {
+    cookieStore.set(refCookieName(pageId), contact.refToken, {
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
       path: "/p/",

@@ -2,7 +2,7 @@ import { handlers } from "@/auth";
 import { NextRequest, NextResponse } from "next/server";
 import { rateLimit, getClientIp } from "@/lib/rate-limit";
 
-const limiter = rateLimit({ limit: 5, window: "60s" });
+const limiter = rateLimit({ limit: 5, window: "60s", prefix: "signin-ip" });
 
 const { GET, POST: originalPost } = handlers;
 

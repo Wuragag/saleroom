@@ -18,7 +18,7 @@ import { rateLimit, getClientIp } from "@/lib/rate-limit";
 import { withErrorHandler } from "@/lib/api-error";
 
 // Rate limit: 60 heartbeats per minute per IP (client sends every ~60s)
-const limiter = rateLimit({ limit: 60, window: "60s" });
+const limiter = rateLimit({ limit: 60, window: "60s", prefix: "buyer-heartbeat" });
 
 interface TabViewInput {
   tabId: string;

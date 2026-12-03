@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { rateLimit, getClientIp } from "@/lib/rate-limit";
 import { getStripe } from "@/lib/stripe";
 
-const limiter = rateLimit({ limit: 3, window: "60s" });
+const limiter = rateLimit({ limit: 3, window: "60s", prefix: "signup" });
 
 /** Try to get Stripe — returns null if STRIPE_SECRET_KEY is not configured */
 function tryGetStripe() {

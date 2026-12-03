@@ -22,10 +22,10 @@ import { sendViewNotificationEmail } from "@/lib/email";
 const SESSION_TIMEOUT_MS = 30 * 60 * 1000;
 
 // Rate limit: 20 session creations per minute per IP
-const limiter = rateLimit({ limit: 20, window: "60s" });
+const limiter = rateLimit({ limit: 20, window: "60s", prefix: "buyer-session" });
 
 // Throttle view-notification emails: max 5 per hour per page
-const notifyLimiter = rateLimit({ limit: 5, window: "1h", prefix: "notify" });
+const notifyLimiter = rateLimit({ limit: 5, window: "1h", prefix: "buyer-notify" });
 
 function hashVisitorId(raw: string, pageId: string): string {
   return createHash("sha256").update(`${raw}:${pageId}`).digest("hex");

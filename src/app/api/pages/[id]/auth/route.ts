@@ -1,11 +1,16 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import bcrypt from "bcryptjs";
-import crypto from "crypto";
 import { rateLimit, getClientIp } from "@/lib/rate-limit";
+import {
+  PAGE_AUTH_TTL_MS,
+  pageAuthCookieName,
+  pageAuthSecret,
+  signPageAuthToken,
+} from "@/lib/page-gate";
 
 // Strict rate limit for password attempts: 5 per minute per IP
-const limiter = rateLimit({ limit: 5, window: "60s" });
+const limiter = rateLimit({ limit: 5, window: "60s", prefix: "page-password" });
 
 export async function POST(
   request: Request,
@@ -42,8 +47,14 @@ export async function POST(
     }
   }
 
-  const formData = await request.formData();
-  const submittedPassword = formData.get("password") as string | null;
+  let formData: FormData;
+  try {
+    formData = await request.formData();
+  } catch {
+    return new NextResponse("Bad request", { status: 400 });
+  }
+  const rawPassword = formData.get("password");
+  const submittedPassword = typeof rawPassword === "string" ? rawPassword : null;
 
   // Always look up the page first so we use the trusted slug from the database,
   // never the user-supplied value (prevents open redirect via crafted slug).
@@ -71,23 +82,19 @@ export async function POST(
     );
   }
 
-  // Correct password — compute HMAC token with server secret.
-  // Using HMAC ensures a DB leak alone can't forge auth tokens.
-  const secret = process.env.AUTH_SECRET || process.env.NEXTAUTH_SECRET;
-  if (!secret) throw new Error("AUTH_SECRET or NEXTAUTH_SECRET must be set");
-  const token = crypto
-    .createHmac("sha256", secret)
-    .update(`${page.id}:${page.password}`)
-    .digest("hex");
+  // Correct password — an expiring HMAC (server-side expiry, not just the
+  // cookie's maxAge) keyed by the server secret, so a DB leak alone can't
+  // forge one and a copied cookie stops working after the TTL.
+  const token = signPageAuthToken(page.id, page.password, pageAuthSecret());
 
   const response = NextResponse.redirect(
     new URL(`/p/${page.slug}`, request.url),
     { status: 303 }
   );
-  response.cookies.set(`page_auth_${page.id}`, token, {
+  response.cookies.set(pageAuthCookieName(page.id), token, {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
-    maxAge: 60 * 60 * 24, // 24 hours
+    maxAge: PAGE_AUTH_TTL_MS / 1000,
     path: "/",
     sameSite: "lax",
   });

@@ -25,7 +25,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 // Generous for an agent loop, tight enough that a leaked key can't hammer the DB.
-const limiter = rateLimit({ limit: 120, window: "60s", prefix: "rl:mcp" });
+const limiter = rateLimit({ limit: 120, window: "60s", prefix: "mcp" });
 
 /**
  * 401 with the RFC 9728 challenge: MCP clients follow `resource_metadata` to
