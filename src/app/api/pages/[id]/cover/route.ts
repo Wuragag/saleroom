@@ -3,7 +3,7 @@ import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { checkPageAccess } from "@/lib/team-auth";
 import { put, del } from "@vercel/blob";
-import { rateLimit, getClientIp } from "@/lib/rate-limit";
+import { rateLimit } from "@/lib/rate-limit";
 import { withErrorHandler } from "@/lib/api-error";
 import { IMAGE_EXTENSION, sniffImageType } from "@/lib/image-sniff";
 
@@ -23,7 +23,8 @@ export const POST = withErrorHandler(async (
   }
 
   const { success } = await coverLimiter.limit(
-    `${session.user.id}:${getClientIp(request)}`
+    // Per user, not per user+IP: rotating IPs must not reset the budget.
+    `user:${session.user.id}`
   );
   if (!success) {
     return NextResponse.json(

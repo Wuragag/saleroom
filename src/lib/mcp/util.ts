@@ -15,6 +15,11 @@ export interface McpPrincipal {
   teamId: string | null;
   /** Origin for absolute links (derived from the request, never from env). */
   appUrl: string;
+  /**
+   * False for an OAuth grant without the "write" scope: only tools annotated
+   * readOnlyHint are registered (see createDealbeamMcpServer). Default true.
+   */
+  canWrite?: boolean;
 }
 
 /** A successful result: JSON for humans in `content`, and as structuredContent. */
@@ -34,8 +39,9 @@ export function fail(message: string): CallToolResult {
 /**
  * Wraps a tool handler so domain errors become readable tool errors instead
  * of opaque JSON-RPC failures. Plan caps and unique-constraint collisions are
- * the two the model can actually act on; everything else propagates (the SDK
- * turns it into an isError result with the message).
+ * the two the model can actually act on. Anything else is logged and becomes
+ * a generic failure: a raw Prisma/SDK message can carry query details,
+ * column names or internal ids that don't belong in an LLM transcript.
  */
 export function guard<A>(
   fn: (args: A) => Promise<CallToolResult>
@@ -47,7 +53,8 @@ export function guard<A>(
       if (err instanceof PlanLimitError) return fail(`Plan limit: ${err.message}`);
       if (isPrismaCode(err, "P2002")) return fail("A record with this value already exists.");
       if (isPrismaCode(err, "P2025")) return fail("Record not found.");
-      throw err;
+      console.error("[mcp] tool failed:", err);
+      return fail("Something went wrong running this tool. Please try again.");
     }
   };
 }

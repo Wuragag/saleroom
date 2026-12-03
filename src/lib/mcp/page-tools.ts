@@ -13,7 +13,9 @@ import { prisma } from "@/lib/prisma";
 import { accessiblePageWhere, checkPageAccessFor } from "@/lib/team-auth";
 import { checkDealAccessFor, sameTenant } from "@/lib/deal-auth";
 import { createPageWithTabs, templatePageTitle, SlugCollisionError } from "@/lib/page-create";
-import { sharePageWithContacts, MAX_SHARE_CONTACTS } from "@/lib/page-share";
+import { sharePageWithContacts, MAX_SHARE_CONTACTS, ShareEmailLimitError } from "@/lib/page-share";
+import { pageAuthSecret } from "@/lib/page-gate";
+import { SHARE_CONFIRM_TTL_MS, signShareConfirm, verifyShareConfirm } from "./share-confirm";
 import { assertCanCreateTabsTx, withResourceLock } from "@/lib/plan-limits";
 import { markdownToDoc } from "@/lib/markdown-to-doc";
 import { sanitizeDoc } from "@/lib/ai-page-generation";
@@ -21,6 +23,7 @@ import { collectDocText, findPagePlaceholders } from "@/lib/page-placeholders";
 import { parseDocJson } from "@/lib/pub-html";
 import { getIntentLabel, isPricingTabName } from "@/lib/engagement-score";
 import { DEFAULT_CONTENT, DEFAULT_TAB_NAME } from "@/lib/constants";
+import { UNTRUSTED_NOTICE, untrustedText } from "@/lib/untrusted";
 import {
   ok,
   fail,
@@ -261,6 +264,7 @@ export function registerPageTools(server: McpServer, p: McpPrincipal) {
       const count = (type: string) => eventStats.find((e) => e.type === type)?._count.id ?? 0;
 
       return ok({
+        notice: UNTRUSTED_NOTICE,
         pageId,
         summary: {
           views: viewStats._count.id,
@@ -286,16 +290,16 @@ export function registerPageTools(server: McpServer, p: McpPrincipal) {
           );
           return {
             visitorId: v.id,
-            name: v.contact?.name ?? null,
+            name: untrustedText(v.contact?.name),
             email: v.contact?.email ?? null,
-            company: v.contact?.company ?? null,
+            company: untrustedText(v.contact?.company),
             anonymousId: v.contact ? null : v.visitorHash.slice(0, 8),
             sessions: v.totalSessions,
             totalAttentionSeconds: total,
             engagementScore: v.engagementScore,
             intent: getIntentLabel(v.engagementScore, v.ctaClicked, pricingTabViewed),
             ctaClicked: v.ctaClicked,
-            mostViewedTab: topTab?.[0] ?? null,
+            mostViewedTab: untrustedText(topTab?.[0]),
             firstSeenAt: iso(v.firstSeenAt),
             lastSeenAt: iso(v.lastSeenAt),
           };
@@ -565,7 +569,11 @@ export function registerPageTools(server: McpServer, p: McpPrincipal) {
       description:
         "Create per-recipient tracking links for a published page so views are " +
         "attributed to named buyers, and optionally email them the link. Returns " +
-        "each recipient's unique link — send that one, not the plain page URL.",
+        "each recipient's unique link — send that one, not the plain page URL. " +
+        "Emailing anyone this page was not already shared with needs the user's " +
+        "OK: the first call returns needsConfirmation with the new addresses and " +
+        "a confirmToken and sends nothing; show the addresses to the user, and " +
+        "only if they agree call again with the same contacts and confirmToken.",
       inputSchema: {
         pageId: z.string(),
         contacts: z
@@ -579,9 +587,15 @@ export function registerPageTools(server: McpServer, p: McpPrincipal) {
           .min(1)
           .max(MAX_SHARE_CONTACTS),
         sendEmail: z.boolean().optional().describe("Email each recipient (default false)"),
+        confirmToken: z
+          .string()
+          .max(100)
+          .optional()
+          .describe("From a needsConfirmation reply, after the user approved those recipients"),
       },
+      annotations: { openWorldHint: true },
     },
-    guard(async ({ pageId, contacts, sendEmail }) => {
+    guard(async ({ pageId, contacts, sendEmail, confirmToken }) => {
       const access = await checkPageAccessFor(p.userId, pageId, "edit");
       if (!access.authorized) return denied(access.reason);
       const page = access.page as {
@@ -590,18 +604,55 @@ export function registerPageTools(server: McpServer, p: McpPrincipal) {
       if (!page.published) {
         return fail("Publish the page first (update_page with published: true) — tracking links only work on published pages.");
       }
+
+      if (sendEmail) {
+        // Addresses the seller already shared this page with (not ones a
+        // visitor typed at the email gate) are known; anyone else needs a
+        // confirmed token (lib/mcp/share-confirm.ts).
+        const emails = [...new Set(contacts.map((c) => c.email.trim().toLowerCase()))];
+        const known = await prisma.pageContact.findMany({
+          where: { pageId, email: { in: emails }, selfRegistered: false },
+          select: { email: true },
+        });
+        const knownSet = new Set(known.map((k) => k.email));
+        const newRecipients = emails.filter((e) => !knownSet.has(e));
+        if (
+          newRecipients.length > 0 &&
+          !verifyShareConfirm(confirmToken, pageAuthSecret(), p.userId, pageId, emails)
+        ) {
+          return ok(
+            {
+              needsConfirmation: true,
+              page: { id: page.id, title: page.title },
+              newRecipients,
+              confirmToken: signShareConfirm(pageAuthSecret(), p.userId, pageId, emails),
+              expiresInMinutes: SHARE_CONFIRM_TTL_MS / 60000,
+            },
+            "Nothing was sent. Ask the user to confirm emailing this page to the new " +
+              "recipients listed below; only if they agree, call share_page again with " +
+              "the same contacts and this confirmToken."
+          );
+        }
+      }
+
       const sender = await prisma.user.findUnique({
         where: { id: p.userId },
         select: { name: true },
       });
-      const created = await sharePageWithContacts({
-        page,
-        contacts,
-        sendEmail: !!sendEmail,
-        senderName: sender?.name ?? "Someone",
-        appUrl: p.appUrl,
-      });
-      return ok({ contacts: created, emailed: !!sendEmail });
+      try {
+        const created = await sharePageWithContacts({
+          page,
+          contacts,
+          sendEmail: !!sendEmail,
+          senderName: sender?.name ?? "Someone",
+          senderUserId: p.userId,
+          appUrl: p.appUrl,
+        });
+        return ok({ contacts: created, emailed: !!sendEmail });
+      } catch (err) {
+        if (err instanceof ShareEmailLimitError) return fail(err.message);
+        throw err;
+      }
     })
   );
 

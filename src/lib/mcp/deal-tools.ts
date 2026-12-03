@@ -6,6 +6,7 @@
  * (ownership reassignment is deliberately not exposed here).
  */
 import { z } from "zod";
+import { UNTRUSTED_NOTICE } from "@/lib/untrusted";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { prisma } from "@/lib/prisma";
 import { checkDealAccessFor, sameTenant } from "@/lib/deal-auth";
@@ -162,7 +163,7 @@ export function registerDealTools(server: McpServer, p: McpPrincipal) {
               (c.company?.name ?? "").toLowerCase().includes(q)
           )
         : rows;
-      return ok({ contacts: filtered.slice(0, limit ?? 100) });
+      return ok({ notice: UNTRUSTED_NOTICE, contacts: filtered.slice(0, limit ?? 100) });
     })
   );
 

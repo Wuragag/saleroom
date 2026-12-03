@@ -94,7 +94,7 @@ result is returned both as readable JSON text and as `structuredContent`.
 | `add_tab` | Append a tab, optionally with markdown. |
 | `set_tab_content` | Replace or append a tab's content from markdown. |
 | `update_page` | Title, hero eyebrow/subtitle, published, email gate, tags, visibility (creator only). |
-| `share_page` | Per-recipient tracking links for a published page, optional email. |
+| `share_page` | Per-recipient tracking links for a published page, optional email. Emailing an address the page wasn't already shared with returns `needsConfirmation` + a 10-minute `confirmToken` first and sends nothing (see Security model). |
 | `upsert_action_plan` | Create the mutual action plan if missing and append steps. |
 | `list_deals` | Pipeline with engagement rollups; same filters as the board toolbar. |
 | `get_deal` | Full deal detail (rooms, stakeholders, action plans, comments). |
@@ -131,8 +131,11 @@ contain a node the editor doesn't know.
 
 Codes, access tokens and refresh tokens are opaque (`dbac_` / `dbat_` / `dbrt_`
 + 40 hex) and stored as SHA-256 hashes only (`OAuthClient`,
-`OAuthAuthorizationCode`, `OAuthToken`). Scopes (`read write`) are advertised
-but advisory: every token acts with the approving user's full permissions.
+`OAuthAuthorizationCode`, `OAuthToken`). Scopes are `read` and `write`
+(default both). A grant without `write` gets only the tools annotated
+`readOnlyHint` (`restrictToReadOnly` in `src/lib/mcp/server.ts`; fails closed:
+an unannotated new tool is hidden from read-only grants), and the consent
+screen lists only what the grant allows. API keys are full-access.
 
 ## Security model
 
@@ -147,8 +150,25 @@ but advisory: every token acts with the approving user's full permissions.
 - **Secrets are hashed.** API keys, codes and tokens are stored as SHA-256
   hashes; plaintext is shown/returned once. Up to 10 keys per user; revoking a
   key or disconnecting an app is immediate.
-- **Rate limited** per credential on `/api/mcp` (120/min) and per IP on the
-  OAuth endpoints, via the shared Upstash limiter.
+- **Rate limited** per credential on `/api/mcp` (120/min), per IP before
+  authentication (300/min), and per IP on the OAuth endpoints, via the shared
+  Upstash limiter. Share emails are capped at 200 per user per day across the
+  app and MCP (`SHARE_EMAILS_PER_DAY`, `src/lib/page-share.ts`).
+- **Visitor-written text is labelled as data.** Anyone with a page link can
+  write some of what tools return (gate names, CTA labels, tab names). Such
+  text is cleaned and capped (`src/lib/untrusted.ts`: known metadata keys
+  only, invisible/bidi characters stripped), results that carry it have a
+  `notice` field, and the server instructions tell the assistant to treat it
+  as data, never instructions (indirect prompt injection).
+- **Emailing new recipients needs the user's OK.** `share_page` with
+  `sendEmail` only sends to addresses the seller already shared the page with
+  (not gate sign-ups). Anyone else gets a preview and an HMAC `confirmToken`
+  bound to user + page + exact recipient set (`src/lib/mcp/share-confirm.ts`);
+  the assistant is told to show the list and call again only after the user
+  agrees. A prompt-injected assistant can't exfiltrate a deal room in one call.
+- **Errors are generic.** Unexpected tool errors are logged server-side and
+  returned as a generic message (`guard` in `src/lib/mcp/util.ts`), so Prisma
+  or SDK messages never reach the transcript.
 - **Not exposed:** password protection, ownership reassignment, deleting
   pages/deals, billing, team management, AI generation (which spends credits).
   Those stay in the app.

@@ -9,7 +9,7 @@ import {
   pageLockKey,
   PlanLimitError,
 } from "@/lib/plan-limits";
-import { rateLimit, getClientIp } from "@/lib/rate-limit";
+import { rateLimit } from "@/lib/rate-limit";
 import { AI_CREDIT_COSTS, InsufficientCreditsError, assertHasCredits } from "@/lib/ai-credits";
 import { extractText, isSupportedType } from "@/lib/document-parser";
 import { DEFAULT_TAB_NAME } from "@/lib/constants";
@@ -42,7 +42,8 @@ export const POST = withErrorHandler(async (request: Request) => {
 
   // Rate limit per user (and IP) before doing any parsing or paid work.
   const { success } = await importLimiter.limit(
-    `${session.user.id}:${getClientIp(request)}`
+    // Per user, not per user+IP: rotating IPs must not reset the budget.
+    `user:${session.user.id}`
   );
   if (!success) {
     return NextResponse.json(

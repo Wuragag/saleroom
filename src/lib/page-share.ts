@@ -8,8 +8,32 @@ import { nanoid } from "nanoid";
 import { prisma } from "@/lib/prisma";
 import { sendSharePageEmail } from "@/lib/email";
 import { upsertContactFromActivity } from "@/lib/contacts";
+import { rateLimit } from "@/lib/rate-limit";
 
 export const MAX_SHARE_CONTACTS = 50;
+
+/**
+ * Share emails one user may send per day, across the app and MCP. Bounds the
+ * damage of a hijacked session, leaked API key or prompt-injected assistant
+ * using Dealbeam as a mail cannon, and protects the sending domain's
+ * reputation.
+ */
+export const SHARE_EMAILS_PER_DAY = 200;
+const shareEmailLimiter = rateLimit({
+  limit: SHARE_EMAILS_PER_DAY,
+  window: "1d",
+  prefix: "share-email",
+});
+
+export class ShareEmailLimitError extends Error {
+  constructor(public remaining: number) {
+    super(
+      `Daily share-email limit reached (${SHARE_EMAILS_PER_DAY} per day; ${remaining} left). ` +
+        "Create the links without emailing, or try again tomorrow."
+    );
+    this.name = "ShareEmailLimitError";
+  }
+}
 
 export interface ShareContactInput {
   email: string;
@@ -39,6 +63,8 @@ export interface SharePageOptions {
   sendEmail: boolean;
   /** Shown in the email as the sender. */
   senderName: string;
+  /** The user sharing: the daily email cap is counted against them. */
+  senderUserId: string;
   /** Origin used to build the links (derive from the request, not env). */
   appUrl: string;
 }
@@ -52,12 +78,20 @@ export async function sharePageWithContacts(
 ): Promise<SharedContact[]> {
   const { page } = opts;
   const created: SharedContact[] = [];
+  const inputs = opts.contacts.slice(0, MAX_SHARE_CONTACTS);
+
+  // Check the whole batch up front so a share never half-sends.
+  const emailKey = `user:${opts.senderUserId}`;
+  if (opts.sendEmail) {
+    const { remaining } = await shareEmailLimiter.check(emailKey);
+    if (remaining < inputs.length) throw new ShareEmailLimitError(remaining);
+  }
 
   // Sharing a room with someone is a capture moment — mirror each recipient
   // into the canonical Contacts book (fire-safe, never blocks the share).
   const crmScope = { teamId: page.teamId, userId: page.userId };
 
-  for (const input of opts.contacts.slice(0, MAX_SHARE_CONTACTS)) {
+  for (const input of inputs) {
     const email = input.email?.trim().toLowerCase();
     if (!email) continue;
 
@@ -104,6 +138,7 @@ export async function sharePageWithContacts(
     });
 
     if (opts.sendEmail) {
+      await shareEmailLimiter.limit(emailKey);
       try {
         await sendSharePageEmail(
           email,

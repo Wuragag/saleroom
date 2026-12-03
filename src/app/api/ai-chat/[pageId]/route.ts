@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { checkPageAccess, getUserTeamId } from "@/lib/team-auth";
-import { rateLimit, getClientIp } from "@/lib/rate-limit";
+import { rateLimit } from "@/lib/rate-limit";
 import { getTeamPlanLimits, PLAN_LIMITS } from "@/lib/plan-limits";
 import {
   AI_CREDIT_COSTS,
@@ -150,7 +150,8 @@ export const POST = withErrorHandler(async (
 
   const limiter = phase === "build-tab" ? buildLimiter : chatLimiter;
   const { success } = await limiter.limit(
-    `${session.user.id}:${getClientIp(request)}`
+    // Per user, not per user+IP: rotating IPs must not reset the budget.
+    `user:${session.user.id}`
   );
   if (!success) {
     return NextResponse.json(

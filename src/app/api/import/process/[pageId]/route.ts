@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
-import { rateLimit, getClientIp } from "@/lib/rate-limit";
+import { rateLimit } from "@/lib/rate-limit";
 import { processImportedPage } from "@/lib/import-processor";
 import { withErrorHandler } from "@/lib/api-error";
 
@@ -28,7 +28,8 @@ export const POST = withErrorHandler(async (
 
   // Rate limit per user — each successful call is a paid LLM completion.
   const { success } = await processLimiter.limit(
-    `${session.user.id}:${getClientIp(request)}`
+    // Per user, not per user+IP: rotating IPs must not reset the budget.
+    `user:${session.user.id}`
   );
   if (!success) {
     return NextResponse.json(
