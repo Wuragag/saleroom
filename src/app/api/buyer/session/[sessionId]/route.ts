@@ -9,22 +9,50 @@
  *   pricingTabViewed?: boolean;
  *   fileDownloaded?: boolean;
  * }
+ * Header: x-buyer-token — the session's write token from POST /api/buyer/session.
  */
 
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { computeSessionScore } from "@/lib/engagement-score";
 import { rateLimit, getClientIp } from "@/lib/rate-limit";
-import { withErrorHandler } from "@/lib/api-error";
+import { withErrorHandler, safeJson } from "@/lib/api-error";
+import { BUYER_WRITE_TOKEN_HEADER, verifyBuyerWriteToken } from "@/lib/buyer-write-token";
+import { pageAuthSecret } from "@/lib/page-gate";
 
 // Rate limit: 60 heartbeats per minute per IP (client sends every ~60s)
-const limiter = rateLimit({ limit: 60, window: "60s" });
+const limiter = rateLimit({ limit: 60, window: "60s", prefix: "buyer-heartbeat" });
 
 interface TabViewInput {
   tabId: string;
   tabName: string;
   duration: number;
   viewCount: number;
+}
+
+const MAX_TAB_VIEWS = 50;
+const MAX_TAB_FIELD = 200;
+
+/** Keep only well-formed entries: string ids/names (bounded), unique ids. */
+function parseTabViews(raw: unknown): TabViewInput[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: TabViewInput[] = [];
+  for (const tv of raw) {
+    if (out.length >= MAX_TAB_VIEWS) break;
+    if (!tv || typeof tv !== "object") continue;
+    const { tabId, tabName, duration, viewCount } = tv as Record<string, unknown>;
+    if (typeof tabId !== "string" || !tabId || tabId.length > MAX_TAB_FIELD) continue;
+    if (seen.has(tabId)) continue;
+    seen.add(tabId);
+    out.push({
+      tabId,
+      tabName: typeof tabName === "string" ? tabName.slice(0, MAX_TAB_FIELD) : "",
+      duration: Number(duration) || 0,
+      viewCount: Number(viewCount) || 1,
+    });
+  }
+  return out;
 }
 
 export const PATCH = withErrorHandler(async (
@@ -40,18 +68,22 @@ export const PATCH = withErrorHandler(async (
     }
 
     const { sessionId } = await params;
-    const body = await req.json();
-    const {
-      duration: rawDuration = 0,
-      tabViews: rawTabViews = [] as TabViewInput[],
-      ctaClicked = false,
-      pricingTabViewed = false,
-      fileDownloaded = false,
-    } = body;
+    // Only the client that started the session holds its write token.
+    if (!verifyBuyerWriteToken(sessionId, req.headers.get(BUYER_WRITE_TOKEN_HEADER), pageAuthSecret())) {
+      return NextResponse.json({ error: "Session not found" }, { status: 404 });
+    }
+
+    const body = await safeJson<Record<string, unknown>>(req);
+    if (!body || typeof body !== "object") {
+      return NextResponse.json({ error: "Invalid body" }, { status: 400 });
+    }
+    const ctaClicked = body.ctaClicked === true;
+    const pricingTabViewed = body.pricingTabViewed === true;
+    const fileDownloaded = body.fileDownloaded === true;
 
     // Clamp duration and limit tabViews to prevent abuse
-    const duration = Math.max(0, Math.min(Number(rawDuration) || 0, 86400));
-    const tabViews = Array.isArray(rawTabViews) ? rawTabViews.slice(0, 50) : [];
+    const duration = Math.max(0, Math.min(Number(body.duration) || 0, 86400));
+    const tabViews = parseTabViews(body.tabViews);
 
     // Fetch session + visitor
     const session = await prisma.buyerSession.findUnique({
@@ -60,6 +92,16 @@ export const PATCH = withErrorHandler(async (
     });
 
     if (!session) {
+      return NextResponse.json({ error: "Session not found" }, { status: 404 });
+    }
+
+    // Same rule as session start: only published pages accumulate analytics
+    // (an unpublished page's open tabs must stop writing).
+    const page = await prisma.page.findUnique({
+      where: { id: session.pageId },
+      select: { published: true },
+    });
+    if (!page?.published) {
       return NextResponse.json({ error: "Session not found" }, { status: 404 });
     }
 

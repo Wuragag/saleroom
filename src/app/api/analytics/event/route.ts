@@ -1,10 +1,10 @@
 import { prisma } from "@/lib/prisma";
 import { NextResponse } from "next/server";
 import { rateLimit, getClientIp } from "@/lib/rate-limit";
-import { withErrorHandler } from "@/lib/api-error";
+import { withErrorHandler, safeJson } from "@/lib/api-error";
 import { isBotUserAgent } from "@/lib/bot-detect";
 
-const limiter = rateLimit({ limit: 30, window: "60s" });
+const limiter = rateLimit({ limit: 30, window: "60s", prefix: "analytics-event" });
 
 export const POST = withErrorHandler(async (req: Request) => {
   // Keep crawlers/preview fetchers out of analytics (200 so clients stay silent)
@@ -19,8 +19,11 @@ export const POST = withErrorHandler(async (req: Request) => {
     return NextResponse.json({ error: "Too many requests" }, { status: 429 });
   }
 
-  const { pageId, type, meta = "" } = await req.json();
-  if (!pageId || !type) {
+  const body = await safeJson<{ pageId?: unknown; type?: unknown; meta?: unknown }>(req);
+  const pageId = typeof body?.pageId === "string" ? body.pageId : "";
+  const type = typeof body?.type === "string" ? body.type : "";
+  const meta = body?.meta ?? "";
+  if (!pageId || !type || pageId.length > 64) {
     return NextResponse.json(
       { error: "pageId and type required" },
       { status: 400 }

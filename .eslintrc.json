@@ -1,20 +1,31 @@
 {
   "root": true,
-  "extends": ["next/core-web-vitals", "next/typescript"],
+  "extends": [
+    "next/core-web-vitals",
+    "next/typescript"
+  ],
   "overrides": [
     {
-      "files": ["src/components/**/*.tsx", "src/app/**/*.tsx"],
+      "files": [
+        "src/components/**/*.tsx",
+        "src/app/**/*.tsx"
+      ],
       "excludedFiles": [
         "src/app/(marketing)/**",
         "src/components/marketing/**",
         "src/components/ui/**",
-        "src/components/editor/extensions/**",
-        "src/components/page-renderer.tsx",
+        "src/app/p/**",
+        "src/app/preview/**",
+        "src/components/page-shell.tsx",
+        "src/components/pub-cover.tsx",
+        "src/components/pub-hero.tsx",
+        "src/components/pub-gate.tsx",
+        "src/components/email-gate.tsx",
         "src/components/published-form.tsx",
         "src/components/tabbed-page-view.tsx",
         "src/components/page-thumbnail.tsx",
-        "src/app/p/**",
-        "src/app/preview/**"
+        "src/components/editor/extensions/**",
+        "src/components/editor/tiptap-editor.tsx"
       ],
       "rules": {
         "no-restricted-syntax": [

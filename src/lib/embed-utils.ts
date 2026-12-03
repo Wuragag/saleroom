@@ -12,6 +12,33 @@ export interface ProviderInfo {
   height?: string;
 }
 
+/**
+ * Hosts the published page may frame. Must match `frame-src` in
+ * next.config.mjs (pinned by embed-allowlist.test.ts): the renderer only
+ * emits an iframe for these, so a page never carries a frame the browser
+ * would block anyway — or one pointing at an attacker's site if CSP were
+ * ever loosened.
+ */
+export const FRAMEABLE_HOSTS = [
+  "www.youtube.com",
+  "www.youtube-nocookie.com",
+  "player.vimeo.com",
+  "www.loom.com",
+  "docs.google.com",
+  "airtable.com",
+  "calendly.com",
+] as const;
+
+/** https URL on a host the published page is allowed to frame. */
+export function isFrameableEmbedUrl(url: string): boolean {
+  try {
+    const u = new URL(url);
+    return u.protocol === "https:" && !u.username && !u.password && (FRAMEABLE_HOSTS as readonly string[]).includes(u.hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
 export function isAllowedEmbedUrl(url: string): boolean {
   try {
     const u = new URL(url);

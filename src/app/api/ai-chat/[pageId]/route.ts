@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { checkPageAccess, getUserTeamId } from "@/lib/team-auth";
-import { rateLimit, getClientIp } from "@/lib/rate-limit";
+import { rateLimit } from "@/lib/rate-limit";
 import { getTeamPlanLimits, PLAN_LIMITS } from "@/lib/plan-limits";
 import {
   AI_CREDIT_COSTS,
@@ -13,6 +13,7 @@ import {
 } from "@/lib/ai-credits";
 import {
   callClaudeWithRetries,
+  collectMediaUrls,
   extractJson,
   sanitizeDoc,
   sanitizeStylePatch,
@@ -30,6 +31,7 @@ import type {
   ComposerChatMessage,
   EditTabContext,
 } from "@/types/ai-composer";
+import { withErrorHandler } from "@/lib/api-error";
 
 // Separate serverless function with its own timeout — each request is one
 // (paid) completion: a plan, a single tab build, or an edit turn.
@@ -98,10 +100,10 @@ async function getSyncedBlockWhitelist(teamId: string | null | undefined) {
  * the client still applies results through the live editor for immediate UX.
  * Edit ops are returned to the client and applied through the editor bridge.
  */
-export async function POST(
+export const POST = withErrorHandler(async (
   request: Request,
   { params }: { params: Promise<{ pageId: string }> }
-) {
+) => {
   const session = await auth();
   if (!session?.user?.id) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -148,7 +150,8 @@ export async function POST(
 
   const limiter = phase === "build-tab" ? buildLimiter : chatLimiter;
   const { success } = await limiter.limit(
-    `${session.user.id}:${getClientIp(request)}`
+    // Per user, not per user+IP: rotating IPs must not reset the budget.
+    `user:${session.user.id}`
   );
   if (!success) {
     return NextResponse.json(
@@ -182,7 +185,7 @@ export async function POST(
       { status: 502 }
     );
   }
-}
+});
 
 function creditsErrorResponse(err: InsufficientCreditsError) {
   return NextResponse.json(
@@ -310,6 +313,9 @@ async function handleBuildTab(
   const content = parsed
     ? sanitizeDoc(parsed.content, {
         allowedSyncedBlockIds: new Set(syncedBlocks.map((b) => b.id)),
+        // A new tab has no media of its own yet: uploads and known embed
+        // providers only.
+        mediaAllowlist: new Set(),
       })
     : null;
   if (!content) {
@@ -403,6 +409,8 @@ async function handleEdit(body: any, teamId: string | null, userId: string) {
   const ops = sanitizeOps(parsed.ops, {
     validTabIds: new Set(tabs.map((t) => t.id)),
     allowedSyncedBlockIds: new Set(syncedBlocks.map((b) => b.id)),
+    // Media the page already shows; anything new must be an upload.
+    mediaAllowlist: collectMediaUrls(tabs.map((t) => t.content)),
   });
 
   return NextResponse.json({

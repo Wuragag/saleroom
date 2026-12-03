@@ -7,7 +7,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
-import { getUserTeamId } from "@/lib/team-auth";
+import { checkPageAccess } from "@/lib/team-auth";
 import { extractEmailFromFormData } from "@/lib/timeline-utils";
 import { withErrorHandler } from "@/lib/api-error";
 import type { TimelineEvent, TimelineEventType, TimelineVisitor } from "@/types";
@@ -35,19 +35,13 @@ export const GET = withErrorHandler(async (
     const visitorFilter = url.get("visitorId");
     const typeFilter = url.get("types")?.split(",").filter(Boolean) as TimelineEventType[] | undefined;
 
-    // Auth: verify page access. PRIVATE pages are creator-only even when they
-    // still carry the team's id (matches checkPageAccess semantics).
-    const page = await prisma.page.findUnique({
-      where: { id: pageId },
-      select: { userId: true, teamId: true, visibility: true },
-    });
-    if (!page) return NextResponse.json({ error: "Page not found" }, { status: 404 });
-
-    const teamId = await getUserTeamId(session.user.id);
-    const hasAccess =
-      page.userId === session.user.id ||
-      (page.visibility !== "PRIVATE" && !!teamId && page.teamId === teamId);
-    if (!hasAccess) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    // Same rules as every other page surface: PRIVATE = creator (while still a
+    // member of the page's team), TEAM = members. Never re-implemented inline.
+    const access = await checkPageAccess(pageId, "view");
+    if (!access.authorized) {
+      const status = access.reason === "Page not found" ? 404 : 403;
+      return NextResponse.json({ error: access.reason }, { status });
+    }
 
     const sinceDate = getRangeDate(range);
 

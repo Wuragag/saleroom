@@ -1,10 +1,13 @@
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { rateLimit, getClientIp } from "@/lib/rate-limit";
 import { getStripe } from "@/lib/stripe";
+import { issueEmailVerification } from "@/lib/email-verification";
+import { withErrorHandler } from "@/lib/api-error";
+import { checkPassword, passwordProblemMessage } from "@/lib/password-policy";
 
-const limiter = rateLimit({ limit: 3, window: "60s" });
+const limiter = rateLimit({ limit: 3, window: "60s", prefix: "signup" });
 
 /** Try to get Stripe — returns null if STRIPE_SECRET_KEY is not configured */
 function tryGetStripe() {
@@ -16,7 +19,7 @@ function tryGetStripe() {
   }
 }
 
-export async function POST(request: Request) {
+export const POST = withErrorHandler(async (request: Request) => {
   // Rate limit: 3 signups per minute per IP
   const ip = getClientIp(request);
   const { success } = await limiter.limit(ip);
@@ -38,15 +41,13 @@ export async function POST(request: Request) {
   }
 
   try {
-    const { name: rawName, email, password, company } = body as {
-      name: string;
-      email: string;
-      password: string;
-      company?: string;
-    };
+    const str = (v: unknown) => (typeof v === "string" ? v : "");
+    const email = str(body.email);
+    const password = str(body.password);
+    const company = str(body.company).trim().slice(0, 120);
 
     // Trim name to prevent whitespace-only values
-    const name = typeof rawName === "string" ? rawName.trim() : "";
+    const name = str(body.name).trim().slice(0, 120);
 
     if (!name || !email || !password) {
       return NextResponse.json(
@@ -67,11 +68,9 @@ export async function POST(request: Request) {
     // Normalize email to lowercase to prevent case-sensitive duplicates
     const normalizedEmail = email.toLowerCase().trim();
 
-    if (password.length < 8) {
-      return NextResponse.json(
-        { error: "Password must be at least 8 characters" },
-        { status: 400 }
-      );
+    const problem = checkPassword(password, normalizedEmail);
+    if (problem) {
+      return NextResponse.json({ error: passwordProblemMessage(problem) }, { status: 400 });
     }
 
     const existing = await prisma.user.findUnique({ where: { email: normalizedEmail } });
@@ -140,6 +139,16 @@ export async function POST(request: Request) {
       return { id: user.id, email: user.email, name: user.name };
     });
 
+    // Ask the new user to confirm their address (needed to accept invites).
+    // Sent after the response; a mail failure doesn't fail the signup.
+    after(async () => {
+      try {
+        await issueEmailVerification(result.id, result.email, "signup");
+      } catch (err) {
+        console.error("[signup] verification email failed", err);
+      }
+    });
+
     return NextResponse.json(result, { status: 201 });
   } catch (err) {
     console.error("Signup error:", err);
@@ -148,4 +157,4 @@ export async function POST(request: Request) {
       { status: 500 }
     );
   }
-}
+});

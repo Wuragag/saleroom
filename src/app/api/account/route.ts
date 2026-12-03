@@ -3,10 +3,12 @@ import bcrypt from "bcryptjs";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { withErrorHandler, safeJson } from "@/lib/api-error";
+import { refuseWhileImpersonating } from "@/lib/impersonation-guard";
 import { isDeletionConfirmed, planAccountDeletion } from "@/lib/account-deletion";
 import { getStripe } from "@/lib/stripe";
 import { rateLimit } from "@/lib/rate-limit";
 import { del } from "@vercel/blob";
+import { recordAudit } from "@/lib/audit-log";
 
 // The password check makes this endpoint a brute-force target for anyone
 // holding a stolen session; five attempts a minute per user is plenty.
@@ -55,6 +57,8 @@ export const DELETE = withErrorHandler(async (request: Request) => {
   if (!session?.user?.id) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  const refused = refuseWhileImpersonating(session);
+  if (refused) return refused;
   const userId = session.user.id;
   const { success } = await limiter.limit(userId);
   if (!success) {
@@ -159,6 +163,16 @@ export const DELETE = withErrorHandler(async (request: Request) => {
     ...brandLogos.map((b) => ({ url: b.logoUrl, prefix: `/brand-logos/${b.teamId}-` })),
   ]);
 
+  // The user row is gone; the audit row keeps who was erased and when
+  // (no other personal data), as evidence the request was honoured.
+  await recordAudit({
+    actorId: userId,
+    actorEmail: user.email,
+    targetUserId: userId,
+    action: "account.deleted",
+    request,
+    meta: { teamsDeleted: plan.deleteTeamIds.length, teamsLeft: plan.leaveTeamIds.length },
+  });
   console.info(`[account:delete] user ${userId} erased (${plan.deleteTeamIds.length} team(s) removed, left ${plan.leaveTeamIds.length})`);
   return NextResponse.json({ deleted: true });
 });

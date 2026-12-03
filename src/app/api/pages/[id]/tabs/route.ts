@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
 import { checkPageAccess } from "@/lib/team-auth";
 import { assertCanCreateTabsTx, withResourceLock } from "@/lib/plan-limits";
 import { DEFAULT_TAB_NAME } from "@/lib/constants";
+import { parseTabName } from "@/lib/tab-input";
 import { withErrorHandler, safeJson } from "@/lib/api-error";
 
 export const POST = withErrorHandler(async (
@@ -17,8 +17,13 @@ export const POST = withErrorHandler(async (
     return NextResponse.json({ error: access.reason }, { status });
   }
 
-  const body = await safeJson<{ name?: string }>(request) ?? {};
-  const name = body.name || DEFAULT_TAB_NAME;
+  const body = await safeJson<{ name?: unknown }>(request) ?? {};
+  let name = DEFAULT_TAB_NAME;
+  if (body.name !== undefined && body.name !== "") {
+    const parsed = parseTabName(body.name);
+    if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
+    name = parsed.value;
+  }
 
   // Atomic: take an advisory lock on the page, enforce the tab cap, and assign
   // the next order inside one transaction so concurrent requests can neither

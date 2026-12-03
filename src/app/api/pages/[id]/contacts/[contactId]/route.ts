@@ -21,7 +21,9 @@ export const DELETE = withErrorHandler(async (
   // Unlink visitors first, then delete the contact
   await prisma.$transaction([
     prisma.buyerVisitor.updateMany({
-      where: { contactId },
+      // Scoped to this page too, so the statement is safe on its own rather
+      // than relying on the delete below failing for a foreign contactId.
+      where: { contactId, pageId: id },
       data: { contactId: null },
     }),
     prisma.pageContact.delete({

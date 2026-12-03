@@ -3,8 +3,9 @@ import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { checkPageAccess } from "@/lib/team-auth";
 import { put, del } from "@vercel/blob";
-import { rateLimit, getClientIp } from "@/lib/rate-limit";
+import { rateLimit } from "@/lib/rate-limit";
 import { withErrorHandler } from "@/lib/api-error";
+import { IMAGE_EXTENSION, sniffImageType } from "@/lib/image-sniff";
 
 const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp"];
 const MAX_SIZE = 5 * 1024 * 1024; // 5MB
@@ -22,7 +23,8 @@ export const POST = withErrorHandler(async (
   }
 
   const { success } = await coverLimiter.limit(
-    `${session.user.id}:${getClientIp(request)}`
+    // Per user, not per user+IP: rotating IPs must not reset the budget.
+    `user:${session.user.id}`
   );
   if (!success) {
     return NextResponse.json(
@@ -67,17 +69,19 @@ export const POST = withErrorHandler(async (
       );
     }
 
-    const ext = file.type === "image/jpeg" ? "jpg" : file.type.split("/")[1];
+    // Trust the bytes, not the declared type (see lib/image-sniff.ts).
+    const buffer = Buffer.from(await file.arrayBuffer());
+    const sniffed = sniffImageType(buffer);
+    if (!sniffed) {
+      return NextResponse.json({ error: "File must be a JPEG, PNG or WebP image" }, { status: 400 });
+    }
+    const ext = IMAGE_EXTENSION[sniffed];
     const filename = `covers/${id}-${Date.now()}.${ext}`;
-
-    // Convert File → Buffer for maximum serverless compatibility
-    const arrayBuffer = await file.arrayBuffer();
-    const buffer = Buffer.from(arrayBuffer);
 
     // Upload to Vercel Blob
     const blob = await put(filename, buffer, {
       access: "public",
-      contentType: file.type,
+      contentType: sniffed,
     });
 
     // Best-effort cleanup of the old cover blob — only when this page owns it
@@ -99,9 +103,9 @@ export const POST = withErrorHandler(async (
     return NextResponse.json({ url: blob.url });
   } catch (err) {
     console.error("Cover upload error:", err);
-    const message = err instanceof Error ? err.message : "Unknown error";
+    // Internal error details stay in the server log.
     return NextResponse.json(
-      { error: `Upload failed: ${message}` },
+      { error: "Upload failed. Please try again." },
       { status: 500 }
     );
   }

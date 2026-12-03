@@ -11,6 +11,7 @@
 import { prisma } from "@/lib/prisma";
 import { accessiblePageWhere } from "@/lib/team-auth";
 import { extractEmailFromFormData } from "@/lib/timeline-utils";
+import { BUYER_EVENT_DETAIL_KEYS, untrustedDetailJson, untrustedText } from "@/lib/untrusted";
 import type { ActivityFeedItem, TimelineEventType } from "@/types";
 
 /** Look-back window keeps the queries bounded; the feed only shows recent pulse. */
@@ -119,7 +120,7 @@ export async function listWorkspaceActivity(
       id: `sv-${s.id}`,
       type: s.isReturn ? "return_visit" : "first_visit",
       timestamp: s.startedAt.toISOString(),
-      actorName: s.visitor.contact?.name ?? null,
+      actorName: untrustedText(s.visitor.contact?.name),
       actorEmail: s.visitor.contact?.email ?? null,
       actorHash: s.visitor.contact ? null : s.visitor.visitorHash.slice(0, 8),
       detail: s.duration > 0 ? { duration: s.duration } : {},
@@ -129,17 +130,13 @@ export async function listWorkspaceActivity(
   for (const ev of buyerEvents) {
     const type: TimelineEventType =
       ev.type === "CTA_CLICK" ? "cta_clicked" : "file_downloaded";
-    let meta: Record<string, string> = {};
-    try {
-      meta = JSON.parse(ev.metadata);
-    } catch {
-      /* ignore malformed metadata */
-    }
+    // Visitor-supplied metadata: known keys only, short (lib/untrusted.ts).
+    const meta = untrustedDetailJson(ev.metadata, BUYER_EVENT_DETAIL_KEYS, 120);
     pushItem(ev.session.pageId, {
       id: `be-${ev.id}`,
       type,
       timestamp: ev.createdAt.toISOString(),
-      actorName: ev.session.visitor.contact?.name ?? null,
+      actorName: untrustedText(ev.session.visitor.contact?.name),
       actorEmail: ev.session.visitor.contact?.email ?? null,
       actorHash: ev.session.visitor.contact
         ? null
@@ -169,7 +166,7 @@ export async function listWorkspaceActivity(
       actorName: null,
       actorEmail: null,
       actorHash: null,
-      detail: { title: mi.title },
+      detail: { title: untrustedText(mi.title, 200) ?? "" },
     });
   }
 

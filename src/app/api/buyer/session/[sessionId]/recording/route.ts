@@ -25,6 +25,8 @@ import { checkPageAccess } from "@/lib/team-auth";
 import { rateLimit, getClientIp } from "@/lib/rate-limit";
 import { withErrorHandler } from "@/lib/api-error";
 import { isBotUserAgent } from "@/lib/bot-detect";
+import { BUYER_WRITE_TOKEN_HEADER, verifyBuyerWriteToken } from "@/lib/buyer-write-token";
+import { pageAuthSecret } from "@/lib/page-gate";
 
 // Rate limit: 20 chunk uploads per minute per IP (client flushes ~every 20s)
 const limiter = rateLimit({ limit: 20, window: "60s", prefix: "recording" });
@@ -56,6 +58,11 @@ export const POST = withErrorHandler(async (
   // silently write to chunk 0 when the param is missing.
   if (cParam === null || cParam === "" || !Number.isInteger(chunkIndex) || chunkIndex < 0) {
     return NextResponse.json({ error: "chunkIndex required" }, { status: 400 });
+  }
+  // Only the client that started the session holds its write token. 404
+  // (not 403) makes the recorder stop instead of retrying.
+  if (!verifyBuyerWriteToken(sessionId, req.headers.get(BUYER_WRITE_TOKEN_HEADER), pageAuthSecret())) {
+    return NextResponse.json({ error: "Recording not available" }, { status: 404 });
   }
   // Cap check before reading the body — no point buffering a 3MB chunk to drop it.
   if (chunkIndex >= MAX_CHUNKS_PER_SESSION) {

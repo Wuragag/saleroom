@@ -1,13 +1,15 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
-import { useSession } from "next-auth/react";
+import { useSession, signIn } from "next-auth/react";
+import { useSearchParams } from "next/navigation";
 import Image from "next/image";
 import { Loader2, Camera } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
+import { PASSWORD_MIN_LENGTH } from "@/lib/password-policy";
 
 export function AccountSettings() {
   const { data: session, update } = useSession();
@@ -16,6 +18,11 @@ export function AccountSettings() {
   const [name, setName] = useState("");
   const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState("");
+  const [savedEmail, setSavedEmail] = useState("");
+  const [emailVerified, setEmailVerified] = useState(true);
+  const [pendingEmail, setPendingEmail] = useState<string | null>(null);
+  const [emailPassword, setEmailPassword] = useState("");
+  const [verificationSent, setVerificationSent] = useState(false);
   const [avatarUrl, setAvatarUrl] = useState("");
   const [profileLoading, setProfileLoading] = useState(false);
   const [profileError, setProfileError] = useState("");
@@ -40,11 +47,36 @@ export function AccountSettings() {
         setName(data.name ?? "");
         setLastName(data.lastName ?? "");
         setEmail(data.email ?? "");
+        setSavedEmail(data.email ?? "");
+        setEmailVerified(data.emailVerified !== false);
+        setPendingEmail(data.pendingEmail ?? null);
         setAvatarUrl(data.avatarUrl ?? "");
       }
     }
     load();
   }, []);
+
+  // Result of clicking a verification link (/api/auth/verify-email redirects here).
+  const searchParams = useSearchParams();
+  const verifyResult = searchParams.get("verify");
+  useEffect(() => {
+    if (verifyResult === "ok") toast.success("Email confirmed");
+    else if (verifyResult === "invalid") toast.error("That confirmation link is invalid or has expired");
+    else if (verifyResult === "taken") toast.error("That email is already used by another account");
+  }, [verifyResult]);
+
+  const emailChanged = email.trim().toLowerCase() !== savedEmail;
+
+  async function resendVerification() {
+    const res = await fetch("/api/auth/verify-email/send", { method: "POST" });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      toast.error(json.error ?? "Couldn't send the confirmation email");
+      return;
+    }
+    setVerificationSent(true);
+    toast.success("Confirmation email sent");
+  }
 
   async function handleProfileSave(e: React.FormEvent) {
     e.preventDefault();
@@ -54,7 +86,12 @@ export function AccountSettings() {
     const res = await fetch("/api/account/profile", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, lastName, email }),
+      body: JSON.stringify({
+        name,
+        lastName,
+        email,
+        ...(emailChanged ? { currentPassword: emailPassword } : {}),
+      }),
     });
 
     const json = await res.json().catch(() => ({}));
@@ -66,7 +103,15 @@ export function AccountSettings() {
       return;
     }
 
-    toast.success("Profile updated");
+    setEmailPassword("");
+    if (json.pendingEmail) {
+      // The change only happens once the new address confirms.
+      setPendingEmail(json.pendingEmail);
+      setEmail(savedEmail);
+      toast.success(`Check ${json.pendingEmail} to confirm your new email`);
+    } else {
+      toast.success("Profile updated");
+    }
     await update(); // Refresh session
   }
 
@@ -96,7 +141,17 @@ export function AccountSettings() {
       return;
     }
 
-    toast.success("Password updated");
+    // Changing the password signs out every session, this one included —
+    // sign straight back in with the new password to keep working.
+    if (json.reauthenticate && session?.user?.email) {
+      await signIn("credentials", {
+        email: session.user.email,
+        password: newPassword,
+        redirect: false,
+      });
+    }
+
+    toast.success("Password updated — other sessions were signed out");
     setCurrentPassword("");
     setNewPassword("");
     setConfirmPassword("");
@@ -242,7 +297,52 @@ export function AccountSettings() {
               onChange={(e) => setEmail(e.target.value)}
               placeholder="you@example.com"
             />
+            {pendingEmail && (
+              <p className="text-xs text-muted-foreground">
+                Waiting for <strong>{pendingEmail}</strong> to confirm. Your email changes
+                once you click the link we sent there.
+              </p>
+            )}
+            {!emailVerified && !pendingEmail && (
+              <p className="text-xs text-muted-foreground">
+                This email isn&apos;t confirmed yet.{" "}
+                {verificationSent ? (
+                  "Check your inbox for the link."
+                ) : (
+                  <button
+                    type="button"
+                    onClick={resendVerification}
+                    className="font-medium text-primary hover:underline"
+                  >
+                    Send confirmation email
+                  </button>
+                )}
+              </p>
+            )}
           </div>
+
+          {emailChanged && (
+            <div className="space-y-1.5">
+              <label
+                className="text-sm font-medium text-foreground"
+                htmlFor="emailPassword"
+              >
+                Current password
+              </label>
+              <Input
+                id="emailPassword"
+                type="password"
+                autoComplete="current-password"
+                value={emailPassword}
+                onChange={(e) => setEmailPassword(e.target.value)}
+                required
+              />
+              <p className="text-xs text-muted-foreground">
+                Required to change your email. We&apos;ll send a confirmation link to the new
+                address.
+              </p>
+            </div>
+          )}
 
           <div className="flex items-center gap-3 pt-1">
             <Button type="submit" disabled={profileLoading}>
@@ -300,10 +400,10 @@ export function AccountSettings() {
                 type="password"
                 autoComplete="new-password"
                 required
-                minLength={8}
+                minLength={PASSWORD_MIN_LENGTH}
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
-                placeholder="At least 8 characters"
+                placeholder={`At least ${PASSWORD_MIN_LENGTH} characters`}
               />
             </div>
             <div className="space-y-1.5">

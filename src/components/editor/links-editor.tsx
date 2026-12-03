@@ -68,12 +68,14 @@ export function LinksEditor({ links, onChange }: LinksEditorProps) {
                   // trigger save on blur is handled by parent debounce
                 }}
                 placeholder="Label"
+                maxLength={80}
                 className="w-full text-xs px-1.5 py-1 rounded border border-border bg-background focus:outline-none focus:ring-1 focus:ring-ring"
               />
               <input
                 value={link.url}
                 onChange={(e) => updateLink(link.id, { url: e.target.value })}
                 placeholder="https://"
+                maxLength={2048}
                 className="w-full text-xs px-1.5 py-1 rounded border border-border bg-background focus:outline-none focus:ring-1 focus:ring-ring text-muted-foreground"
               />
             </div>
@@ -97,12 +99,14 @@ export function LinksEditor({ links, onChange }: LinksEditorProps) {
             value={newLabel}
             onChange={(e) => setNewLabel(e.target.value)}
             placeholder="Label (e.g. Website)"
+            maxLength={80}
             className="w-full text-xs px-1.5 py-1 rounded border border-border bg-background focus:outline-none focus:ring-1 focus:ring-ring"
           />
           <input
             value={newUrl}
             onChange={(e) => setNewUrl(e.target.value)}
             placeholder="https://"
+            maxLength={2048}
             onKeyDown={(e) => {
               if (e.key === "Enter") addLink();
               if (e.key === "Escape") setAdding(false);

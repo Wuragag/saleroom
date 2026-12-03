@@ -44,13 +44,13 @@ export const POST = withErrorHandler(async (request: Request) => {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const body = await safeJson(request) ?? {};
-  const { name, description, category, pageId } = body as {
-    name: string;
-    description: string;
-    category: string;
-    pageId: string;
-  };
+  const body = (await safeJson<Record<string, unknown>>(request)) ?? {};
+  const str = (v: unknown, max: number) =>
+    typeof v === "string" ? v.trim().slice(0, max) : "";
+  const name = str(body.name, 120);
+  const description = str(body.description, 500);
+  const category = str(body.category, 60);
+  const pageId = str(body.pageId, 64);
 
   if (!name || !category || !pageId) {
     return NextResponse.json(
@@ -68,9 +68,15 @@ export const POST = withErrorHandler(async (request: Request) => {
     );
   }
 
-  // Fetch page with tabs (must belong to current user)
+  // The page must be the caller's own AND belong to the team the template is
+  // saved into (or be a legacy teamless page) — otherwise a rep could copy a
+  // page from a team they've left into their new team's template library.
   const page = await prisma.page.findFirst({
-    where: { id: pageId, userId: session.user.id },
+    where: {
+      id: pageId,
+      userId: session.user.id,
+      OR: [{ teamId }, { teamId: null }],
+    },
     include: { tabs: { orderBy: { order: "asc" } } },
   });
 

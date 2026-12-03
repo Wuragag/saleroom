@@ -6,7 +6,9 @@
  *   visitorId — UUID generated client-side, stored in localStorage
  *   pageId    — public page ID
  *
- * Returns: { sessionId, visitorDbId, isReturn }
+ * Returns: { sessionId, writeToken, visitorDbId, isReturn }
+ *   writeToken — must accompany every write to this session
+ *                (x-buyer-token header; see lib/buyer-write-token.ts)
  */
 
 import { NextRequest, NextResponse } from "next/server";
@@ -14,18 +16,20 @@ import { after } from "next/server";
 import { createHash } from "crypto";
 import { prisma } from "@/lib/prisma";
 import { rateLimit, getClientIp } from "@/lib/rate-limit";
-import { withErrorHandler } from "@/lib/api-error";
+import { withErrorHandler, safeJson } from "@/lib/api-error";
 import { isBotUserAgent } from "@/lib/bot-detect";
 import { sendViewNotificationEmail } from "@/lib/email";
+import { signBuyerWriteToken } from "@/lib/buyer-write-token";
+import { pageAuthSecret } from "@/lib/page-gate";
 
 // 30-minute inactivity window (ms)
 const SESSION_TIMEOUT_MS = 30 * 60 * 1000;
 
 // Rate limit: 20 session creations per minute per IP
-const limiter = rateLimit({ limit: 20, window: "60s" });
+const limiter = rateLimit({ limit: 20, window: "60s", prefix: "buyer-session" });
 
 // Throttle view-notification emails: max 5 per hour per page
-const notifyLimiter = rateLimit({ limit: 5, window: "1h", prefix: "notify" });
+const notifyLimiter = rateLimit({ limit: 5, window: "1h", prefix: "buyer-notify" });
 
 function hashVisitorId(raw: string, pageId: string): string {
   return createHash("sha256").update(`${raw}:${pageId}`).digest("hex");
@@ -45,14 +49,12 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
       return NextResponse.json({ error: "Too many requests" }, { status: 429 });
     }
 
-    const body = await req.json();
-    const { visitorId, pageId, refToken } = body as {
-      visitorId?: string;
-      pageId?: string;
-      refToken?: string;
-    };
+    const body = await safeJson<{ visitorId?: unknown; pageId?: unknown; refToken?: unknown }>(req);
+    const visitorId = typeof body?.visitorId === "string" ? body.visitorId : "";
+    const pageId = typeof body?.pageId === "string" ? body.pageId : "";
+    const refToken = typeof body?.refToken === "string" ? body.refToken : undefined;
 
-    if (!visitorId || !pageId) {
+    if (!visitorId || !pageId || visitorId.length > 128 || pageId.length > 64) {
       return NextResponse.json({ error: "Missing visitorId or pageId" }, { status: 400 });
     }
 
@@ -191,6 +193,7 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
 
     return NextResponse.json({
       sessionId: result.session.id,
+      writeToken: signBuyerWriteToken(result.session.id, pageAuthSecret()),
       visitorDbId: result.visitor.id,
       isReturn: result.session.isReturn,
       isNew: result.isNew,

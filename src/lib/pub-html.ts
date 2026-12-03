@@ -2,6 +2,7 @@ import { getSchema } from "@tiptap/core";
 import type { JSONContent } from "@tiptap/core";
 import { DOMSerializer, Node as PMNode, type Schema } from "@tiptap/pm/model";
 import { Window } from "happy-dom";
+import { safeTableCellAttrs, safeTextStyleAttrs } from "./safe-css";
 import createDOMPurify from "dompurify";
 import {
   buildPubExtensions,
@@ -46,6 +47,48 @@ const HAPPY_DOM_SETTINGS = {
   disableComputedStyleRendering: true,
 };
 
+/**
+ * DOMPurify >= 3.4.8 reads node names through the cached
+ * `Node.prototype.nodeName` getter (clobbering-safe: a form child named
+ * "nodeName" can't shadow it). happy-dom's base Node getter returns "" and
+ * only its subclasses (Element, Text, …) return the real name, so through
+ * that getter every element looked nameless and sanitize() handed its input
+ * back untouched. Make the base getter dispatch to the most specific
+ * prototype getter. It reads prototype descriptors only, never own
+ * properties, so it stays clobbering-safe. happy-dom shares its classes
+ * across windows, so this patches once per process; the sanitizer canary
+ * below still fails closed if a future pairing breaks again.
+ */
+const patchedNodePrototypes = new WeakSet<object>();
+function patchNodeNameForDomPurify(win: Window): void {
+  const nodeProto = win.Node.prototype as object;
+  if (patchedNodePrototypes.has(nodeProto)) return;
+  const base = Object.getOwnPropertyDescriptor(nodeProto, "nodeName");
+  if (!base?.get) return;
+  const baseGet = base.get;
+  Object.defineProperty(nodeProto, "nodeName", {
+    configurable: true,
+    enumerable: base.enumerable,
+    get(this: object) {
+      for (
+        let proto = Object.getPrototypeOf(this);
+        proto && proto !== nodeProto;
+        proto = Object.getPrototypeOf(proto)
+      ) {
+        const d = Object.getOwnPropertyDescriptor(proto, "nodeName");
+        if (d?.get) return d.get.call(this);
+      }
+      return baseGet.call(this);
+    },
+  });
+  patchedNodePrototypes.add(nodeProto);
+}
+
+function createPurifier(win: Window) {
+  patchNodeNameForDomPurify(win);
+  return createDOMPurify(win as unknown as Window & typeof globalThis);
+}
+
 /** Rendered in place of a tab whose content can't be serialized at all. */
 export const PUB_RENDER_FALLBACK_HTML =
   '<p class="pub-block-missing">This section couldn&#x27;t be displayed.</p>';
@@ -69,14 +112,27 @@ function cleanNode(node: unknown, schema: Schema, dropped: string[]): JsonNode |
     return null;
   }
   const out: JsonNode = { ...n };
+  if ((type === "tableCell" || type === "tableHeader") && n.attrs !== undefined) {
+    // colwidth becomes inline CSS and colspan a render loop: numbers only.
+    out.attrs = safeTableCellAttrs(n.attrs);
+  }
   if (Array.isArray(n.marks)) {
-    out.marks = n.marks.filter(
-      (m) =>
-        !!m &&
-        typeof m === "object" &&
-        typeof (m as JsonNode).type === "string" &&
-        has(schema.marks, (m as JsonNode).type as string)
-    );
+    out.marks = n.marks
+      .filter(
+        (m) =>
+          !!m &&
+          typeof m === "object" &&
+          typeof (m as JsonNode).type === "string" &&
+          has(schema.marks, (m as JsonNode).type as string)
+      )
+      .flatMap((m) => {
+        const mark = m as JsonNode;
+        if (mark.type !== "textStyle") return [mark];
+        // Its attrs become inline CSS (see lib/safe-css.ts): keep a plain
+        // color literal or drop the mark.
+        const attrs = safeTextStyleAttrs(mark.attrs);
+        return attrs ? [{ type: "textStyle", attrs }] : [];
+      });
   }
   if (Array.isArray(n.content)) {
     out.content = n.content
@@ -165,7 +221,7 @@ export function isSanitizerHealthy(): boolean {
   if (sanitizerHealthy !== null) return sanitizerHealthy;
   const win = new Window({ settings: HAPPY_DOM_SETTINGS });
   try {
-    const purify = createDOMPurify(win as unknown as Window & typeof globalThis);
+    const purify = createPurifier(win);
     const out = purify.sanitize(CANARY_INPUT, PUB_SANITIZE_CONFIG);
     sanitizerHealthy = !/javascript:/i.test(out) && !/onerror/i.test(out) && purify.isSupported === true;
   } catch (err) {
@@ -209,7 +265,7 @@ export function renderPubHtml(
       wrap as unknown as HTMLElement
     );
     // Sanitize inside the try: the window has to outlive it (closed below).
-    const purify = createDOMPurify(win as unknown as Window & typeof globalThis);
+    const purify = createPurifier(win);
     html = purify.sanitize(wrap.innerHTML, PUB_SANITIZE_CONFIG);
   } catch (err) {
     console.error("[pub-html] failed to render page content:", err);

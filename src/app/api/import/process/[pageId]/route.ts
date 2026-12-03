@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
-import { rateLimit, getClientIp } from "@/lib/rate-limit";
+import { rateLimit } from "@/lib/rate-limit";
 import { processImportedPage } from "@/lib/import-processor";
+import { withErrorHandler } from "@/lib/api-error";
 
 // This is a SEPARATE serverless function with its own timeout.
 // On Vercel Hobby: 60s, Pro: up to 300s.
@@ -16,10 +17,10 @@ const processLimiter = rateLimit({ limit: 10, window: "60s", prefix: "import-pro
  *
  * Reads extracted text from DB, sends to Claude, saves result.
  */
-export async function POST(
+export const POST = withErrorHandler(async (
   request: Request,
   { params }: { params: Promise<{ pageId: string }> }
-) {
+) => {
   const session = await auth();
   if (!session?.user?.id) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -27,7 +28,8 @@ export async function POST(
 
   // Rate limit per user — each successful call is a paid LLM completion.
   const { success } = await processLimiter.limit(
-    `${session.user.id}:${getClientIp(request)}`
+    // Per user, not per user+IP: rotating IPs must not reset the budget.
+    `user:${session.user.id}`
   );
   if (!success) {
     return NextResponse.json(
@@ -45,4 +47,4 @@ export async function POST(
     return NextResponse.json(result, { status: 403 });
   }
   return NextResponse.json(result);
-}
+});

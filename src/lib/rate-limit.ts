@@ -8,8 +8,12 @@
  * limiter (best-effort, resets on cold-start).
  *
  * Usage:
- *   const limiter = rateLimit({ limit: 10, window: "60s" });
+ *   const limiter = rateLimit({ limit: 10, window: "60s", prefix: "forms" });
  *   const { success } = await limiter.limit(ip);
+ *
+ * `prefix` is required and must be unique per limiter: Upstash keys are
+ * `prefix:token:window`, so two limiters sharing a prefix (and keyed by the
+ * same IP) would drain one shared counter in production.
  */
 
 import { Ratelimit } from "@upstash/ratelimit";
@@ -22,8 +26,11 @@ interface RateLimitResult {
   remaining: number;
 }
 
-interface RateLimiter {
+export interface RateLimiter {
+  /** Consume one request; `success: false` once the window is exhausted. */
   limit(token: string): Promise<RateLimitResult>;
+  /** Read the remaining budget without consuming any (failure-only limits). */
+  check(token: string): Promise<RateLimitResult>;
 }
 
 type WindowDuration = `${number}${"s" | "m" | "h" | "d"}`;
@@ -33,8 +40,8 @@ interface RateLimitConfig {
   limit: number;
   /** Time window as a duration string (e.g. "60s", "1m", "1h"). */
   window: WindowDuration;
-  /** Optional prefix for Redis keys (default: "rl"). */
-  prefix?: string;
+  /** Redis key prefix — unique per limiter (see module comment). */
+  prefix: string;
 }
 
 // ── Upstash Redis singleton ──
@@ -113,6 +120,15 @@ function createInMemoryLimiter(config: RateLimitConfig): RateLimiter {
       bucket.count += 1;
       return { success: true, remaining: config.limit - bucket.count };
     },
+
+    async check(token: string): Promise<RateLimitResult> {
+      const bucket = tokenCache.get(token);
+      if (!bucket || bucket.expiresAt <= Date.now()) {
+        return { success: true, remaining: config.limit };
+      }
+      const remaining = Math.max(0, config.limit - bucket.count);
+      return { success: remaining > 0, remaining };
+    },
   };
 }
 
@@ -124,12 +140,16 @@ export function rateLimit(config: RateLimitConfig): RateLimiter {
     const upstash = new Ratelimit({
       redis: r,
       limiter: Ratelimit.slidingWindow(config.limit, config.window),
-      prefix: config.prefix ?? "rl",
+      prefix: `rl:${config.prefix}`,
     });
     return {
       async limit(token: string): Promise<RateLimitResult> {
         const result = await upstash.limit(token);
         return { success: result.success, remaining: result.remaining };
+      },
+      async check(token: string): Promise<RateLimitResult> {
+        const { remaining } = await upstash.getRemaining(token);
+        return { success: remaining > 0, remaining };
       },
     };
   }
@@ -139,19 +159,22 @@ export function rateLimit(config: RateLimitConfig): RateLimiter {
 }
 
 /**
- * Extract client IP from request headers.
- * Works with Vercel (x-forwarded-for), Cloudflare (cf-connecting-ip),
- * and falls back to "unknown".
+ * Extract the client IP for rate limiting.
+ *
+ * Headers a platform sets itself come first: Vercel's x-vercel-forwarded-for /
+ * x-real-ip and Cloudflare's cf-connecting-ip are overwritten at the edge, so
+ * a client can't pick its own value. The left-most x-forwarded-for entry is
+ * client-controlled wherever the proxy appends rather than overwrites, so it
+ * is only the last resort.
  */
 export function getClientIp(request: Request): string {
-  const forwarded = request.headers.get("x-forwarded-for");
-  if (forwarded) {
-    // x-forwarded-for can contain multiple IPs; first is the client
-    return forwarded.split(",")[0].trim();
-  }
+  const h = request.headers;
+  const first = (v: string | null) => v?.split(",")[0].trim() || null;
   return (
-    request.headers.get("cf-connecting-ip") ||
-    request.headers.get("x-real-ip") ||
+    first(h.get("x-vercel-forwarded-for")) ||
+    first(h.get("cf-connecting-ip")) ||
+    first(h.get("x-real-ip")) ||
+    first(h.get("x-forwarded-for")) ||
     "unknown"
   );
 }

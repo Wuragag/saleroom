@@ -7,9 +7,9 @@ import { rateLimit } from "@/lib/rate-limit";
 
 const NO_STORE = { "Cache-Control": "no-store", Pragma: "no-cache" } as const;
 
-export const registerLimiter = rateLimit({ limit: 20, window: "1h", prefix: "rl:oauth:register" });
-export const tokenLimiter = rateLimit({ limit: 60, window: "60s", prefix: "rl:oauth:token" });
-export const authorizeLimiter = rateLimit({ limit: 30, window: "60s", prefix: "rl:oauth:authorize" });
+export const registerLimiter = rateLimit({ limit: 20, window: "1h", prefix: "oauth:register" });
+export const tokenLimiter = rateLimit({ limit: 60, window: "60s", prefix: "oauth:token" });
+export const authorizeLimiter = rateLimit({ limit: 30, window: "60s", prefix: "oauth:authorize" });
 
 /** Token/revoke endpoints accept form encoding (the standard) and JSON (lenient). */
 export async function readOAuthBody(request: Request): Promise<Record<string, string | undefined>> {

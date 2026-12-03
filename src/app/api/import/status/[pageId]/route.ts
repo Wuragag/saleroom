@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
+import { withErrorHandler } from "@/lib/api-error";
 
-export async function GET(
+export const GET = withErrorHandler(async (
   _request: Request,
   { params }: { params: Promise<{ pageId: string }> }
-) {
+) => {
   const session = await auth();
   if (!session?.user?.id) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -44,4 +45,4 @@ export async function GET(
     status: page.importStatus ?? "complete",
     error: page.importError,
   });
-}
+});

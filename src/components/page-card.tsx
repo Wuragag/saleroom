@@ -64,11 +64,12 @@ export function TagEditor({
 
   const save = async () => {
     try {
-      await fetch(`/api/pages/${pageId}`, {
+      const res = await fetch(`/api/pages/${pageId}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ tags: JSON.stringify(localTags) }),
       });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       onSave(localTags);
     } catch {
       toast.error("Failed to save tags");
@@ -95,6 +96,7 @@ export function TagEditor({
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addTag(); } }}
             placeholder="Add tag…"
+            maxLength={50}
             className="flex-1 text-xs bg-muted rounded-md px-2 py-1.5 border border-border outline-none focus:ring-1 focus:ring-ring"
           />
           <button onClick={addTag} className="h-7 w-7 flex items-center justify-center rounded-md bg-muted border border-border hover:bg-muted/60">

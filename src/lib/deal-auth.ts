@@ -13,7 +13,9 @@ export function accessibleDealWhere(
   userId: string,
   teamId: string | null
 ): Prisma.DealWhereInput {
-  return teamId ? { teamId } : { ownerId: userId };
+  // Teamless: only the caller's own teamless deals — never deals that still
+  // carry a team the caller has left or been removed from.
+  return teamId ? { teamId } : { ownerId: userId, teamId: null };
 }
 
 /**
@@ -28,9 +30,26 @@ export function canViewLinkedPage(
   viewerId: string,
   viewerTeamId: string | null
 ): boolean {
-  if (page.visibility === "PRIVATE") return page.userId === viewerId;
+  if (page.visibility === "PRIVATE") {
+    return (
+      page.userId === viewerId && (!page.teamId || page.teamId === viewerTeamId)
+    );
+  }
   if (page.teamId) return page.teamId === viewerTeamId;
   return page.userId === viewerId;
+}
+
+/**
+ * A page can only be a deal's room when both live in the same tenant (same
+ * team, or both teamless). Edit rights on each side are checked separately;
+ * without this, a user with access to two teams could link one team's room to
+ * the other team's deal and expose its title and engagement there.
+ */
+export function sameTenant(
+  pageTeamId: string | null,
+  dealTeamId: string | null
+): boolean {
+  return (pageTeamId ?? null) === (dealTeamId ?? null);
 }
 
 interface DealAuthResult {

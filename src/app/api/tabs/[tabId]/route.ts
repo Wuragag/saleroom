@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { checkPageAccess } from "@/lib/team-auth";
-import { withErrorHandler } from "@/lib/api-error";
+import { withErrorHandler, safeJson } from "@/lib/api-error";
+import { parseTabContent, parseTabName } from "@/lib/tab-input";
 
 export const PUT = withErrorHandler(async (
   request: Request,
@@ -25,11 +26,22 @@ export const PUT = withErrorHandler(async (
     return NextResponse.json({ error: access.reason }, { status });
   }
 
-  const body = await request.json();
+  const body = await safeJson<{ name?: unknown; content?: unknown }>(request);
+  if (!body || typeof body !== "object") {
+    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+  }
 
-  const updateData: Record<string, unknown> = {};
-  if (body.name !== undefined) updateData.name = body.name;
-  if (body.content !== undefined) updateData.content = body.content;
+  const updateData: { name?: string; content?: string } = {};
+  if (body.name !== undefined) {
+    const name = parseTabName(body.name);
+    if (!name.ok) return NextResponse.json({ error: name.error }, { status: 400 });
+    updateData.name = name.value;
+  }
+  if (body.content !== undefined) {
+    const content = parseTabContent(body.content);
+    if (!content.ok) return NextResponse.json({ error: content.error }, { status: 400 });
+    updateData.content = content.value;
+  }
 
   const tab = await prisma.tab.update({
     where: { id: tabId },

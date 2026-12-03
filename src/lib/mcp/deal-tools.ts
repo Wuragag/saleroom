@@ -6,9 +6,10 @@
  * (ownership reassignment is deliberately not exposed here).
  */
 import { z } from "zod";
+import { UNTRUSTED_NOTICE } from "@/lib/untrusted";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { prisma } from "@/lib/prisma";
-import { checkDealAccessFor } from "@/lib/deal-auth";
+import { checkDealAccessFor, sameTenant } from "@/lib/deal-auth";
 import { checkPageAccessFor } from "@/lib/team-auth";
 import { listDealsWithRollups, getDealDetail } from "@/lib/deal-queries";
 import { listContacts, listCompanies } from "@/lib/contact-queries";
@@ -162,7 +163,7 @@ export function registerDealTools(server: McpServer, p: McpPrincipal) {
               (c.company?.name ?? "").toLowerCase().includes(q)
           )
         : rows;
-      return ok({ contacts: filtered.slice(0, limit ?? 100) });
+      return ok({ notice: UNTRUSTED_NOTICE, contacts: filtered.slice(0, limit ?? 100) });
     })
   );
 
@@ -223,6 +224,9 @@ export function registerDealTools(server: McpServer, p: McpPrincipal) {
         const pageAccess = await checkPageAccessFor(p.userId, pageId, "edit");
         if (!pageAccess.authorized) return denied(pageAccess.reason);
         if (pageAccess.page.dealId) return fail("This page is already linked to a deal");
+        if (!sameTenant(pageAccess.page.teamId, p.teamId)) {
+          return fail("This page belongs to a different workspace than the deal");
+        }
       }
 
       const companyId = company?.trim() ? await resolveCompany(scope, company.trim()) : null;
@@ -436,6 +440,9 @@ export function registerDealTools(server: McpServer, p: McpPrincipal) {
       if (!access.authorized) return denied(access.reason);
       const pageAccess = await checkPageAccessFor(p.userId, pageId, "edit");
       if (!pageAccess.authorized) return denied(pageAccess.reason);
+      if (!sameTenant(pageAccess.page.teamId, access.deal.teamId)) {
+        return fail("This page belongs to a different workspace than the deal");
+      }
 
       // dealId guard makes the link atomic; already-linked-here is idempotent.
       const linked = await prisma.page.updateMany({

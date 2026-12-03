@@ -3,8 +3,9 @@ import { prisma } from "@/lib/prisma";
 import { requireTeamOwner } from "@/lib/team-auth";
 import { canAddTeamMember } from "@/lib/plan-limits";
 import { sendTeamInviteEmail } from "@/lib/email";
-import crypto from "crypto";
+import { generateToken, hashToken } from "@/lib/auth-tokens";
 import { withErrorHandler } from "@/lib/api-error";
+import { auditSession } from "@/lib/audit-log";
 
 // POST /api/team/invite — send an invite (owner only)
 export const POST = withErrorHandler(async (request: Request) => {
@@ -69,14 +70,16 @@ export const POST = withErrorHandler(async (request: Request) => {
     );
   }
 
-  const token = crypto.randomBytes(32).toString("hex");
+  // Only the hash is stored: the raw token exists only in the emailed link.
+  const token = generateToken();
   const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000); // 7 days
 
-  const invite = await prisma.teamInvite.create({
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const { tokenHash: _tokenHash, ...invite } = await prisma.teamInvite.create({
     data: {
       email: normalizedEmail,
       teamId: teamId!,
-      token,
+      tokenHash: hashToken(token),
       invitedById: session!.user.id,
       expiresAt,
     },
@@ -100,6 +103,11 @@ export const POST = withErrorHandler(async (request: Request) => {
     console.error("Failed to send invite email:", err);
   }
 
+  await auditSession(session, "team.invite_sent", request, {
+    teamId,
+    meta: { inviteId: invite.id, email: normalizedEmail },
+  });
+
   return NextResponse.json(invite, { status: 201 });
 });
 
@@ -113,7 +121,17 @@ export const GET = withErrorHandler(async () => {
 
   const invites = await prisma.teamInvite.findMany({
     where: { teamId: teamId!, status: "PENDING" },
-    include: { invitedBy: { select: { name: true } } },
+    // Explicit select: never send tokenHash to the client.
+    select: {
+      id: true,
+      email: true,
+      teamId: true,
+      status: true,
+      expiresAt: true,
+      createdAt: true,
+      invitedById: true,
+      invitedBy: { select: { name: true } },
+    },
     orderBy: { createdAt: "desc" },
   });
 

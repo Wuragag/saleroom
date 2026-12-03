@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/admin-auth";
+import { recordAudit } from "@/lib/audit-log";
 import { withErrorHandler } from "@/lib/api-error";
 
 const VALID_PLANS = ["FREE", "PRO", "TEAM"] as const;
@@ -56,6 +57,15 @@ export const PUT = withErrorHandler(async (
       // that's clearly not a real Stripe ID so it won't collide
       stripeCustomerId: existing?.stripeCustomerId ?? `manual_override_${teamId}`,
     },
+  });
+
+  await recordAudit({
+    actorId: auth.session!.user.id,
+    actorEmail: auth.session!.user.email,
+    action: "admin.team_updated",
+    teamId,
+    request,
+    meta: { to: { plan: subscription.plan, status: subscription.status } },
   });
 
   return NextResponse.json({ plan: subscription.plan, status: subscription.status });

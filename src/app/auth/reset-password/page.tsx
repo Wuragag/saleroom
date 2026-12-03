@@ -7,6 +7,7 @@ import { Loader2, ArrowLeft, CheckCircle, XCircle } from "lucide-react";
 import { APP_NAME } from "@/lib/constants";
 import { apiClient, ApiError } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
+import { PASSWORD_MIN_LENGTH } from "@/lib/password-policy";
 
 function ResetPasswordForm() {
   const router = useRouter();
@@ -114,10 +115,10 @@ function ResetPasswordForm() {
                       type="password"
                       autoComplete="new-password"
                       required
-                      minLength={8}
+                      minLength={PASSWORD_MIN_LENGTH}
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      placeholder="At least 8 characters"
+                      placeholder={`At least ${PASSWORD_MIN_LENGTH} characters`}
                       aria-invalid={error ? true : undefined}
                       aria-describedby={error ? "reset-error" : undefined}
                       className="w-full h-9 px-3 rounded-lg border border-border bg-background text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary/50 transition-colors"

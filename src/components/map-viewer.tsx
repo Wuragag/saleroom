@@ -10,7 +10,7 @@ interface MapViewerProps {
   accentColor: string;
   isDark: boolean;
   /**
-   * Server-fetched map (preview uses this — the public /api/map/[slug]
+   * Server-fetched map (preview uses this — the public /p/[slug]/map
    * endpoint only serves published pages). When provided, the client fetch is
    * skipped entirely.
    */
@@ -32,7 +32,7 @@ export function MapViewer({
 
   const fetchMap = useCallback(async () => {
     try {
-      const data = await apiClient.get<{ map?: MutualActionPlanData | null }>(`/api/map/${slug}`);
+      const data = await apiClient.get<{ map?: MutualActionPlanData | null }>(`/p/${slug}/map`);
       setMap(data.map ?? null);
     } catch {
       // silent — map is optional
@@ -70,7 +70,7 @@ export function MapViewer({
     if (readOnly) return; // preview: local-only toggle, no server write
 
     try {
-      await apiClient.post(`/api/map/${slug}/toggle`, { itemId, completed });
+      await apiClient.post(`/p/${slug}/map/toggle`, { itemId, completed });
     } catch {
       fetchMap(); // Revert on error
     }

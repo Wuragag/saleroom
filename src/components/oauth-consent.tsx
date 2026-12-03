@@ -24,9 +24,9 @@ interface Props {
 }
 
 const PERMISSIONS = [
-  { icon: Eye, text: "See your pages, deals, contacts and buyer engagement" },
-  { icon: PencilLine, text: "Create and edit pages, deals and action plans" },
-  { icon: Share2, text: "Publish pages and share tracked links on your behalf" },
+  { icon: Eye, text: "See your pages, deals, contacts and buyer engagement", write: false },
+  { icon: PencilLine, text: "Create and edit pages, deals and action plans", write: true },
+  { icon: Share2, text: "Publish pages and share tracked links on your behalf", write: true },
 ];
 
 function clientHost(uri: string): string {
@@ -88,7 +88,9 @@ export function OAuthConsent({ appName, client, user, request }: Props) {
       </p>
 
       <ul className="space-y-2.5 mb-6">
-        {PERMISSIONS.map(({ icon: Icon, text }) => (
+        {/* A grant without the "write" scope gets the read-only tool set
+            (lib/mcp/server.ts), so only list what it can actually do. */}
+        {PERMISSIONS.filter((perm) => !perm.write || request.scope.split(" ").includes("write")).map(({ icon: Icon, text }) => (
           <li key={text} className="flex items-start gap-2.5 text-sm text-foreground">
             <Icon className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
             <span>{text}</span>

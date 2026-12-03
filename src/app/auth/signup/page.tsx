@@ -9,6 +9,7 @@ import { apiClient, ApiError } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 import { AuthLayout } from "@/components/auth-layout";
 import { cn } from "@/lib/utils";
+import { PASSWORD_MIN_LENGTH } from "@/lib/password-policy";
 
 const STRENGTH = [
   { label: "Too short", bar: "bg-destructive", text: "text-destructive" },
@@ -33,7 +34,7 @@ export default function SignUpPage() {
   // Live strength: length + letter/number/symbol mix → 0–3
   const strength = useMemo(() => {
     if (!password) return 0;
-    if (password.length < 8) return 1;
+    if (password.length < PASSWORD_MIN_LENGTH) return 1;
     let s = 1;
     if (/[a-zA-Z]/.test(password) && /[0-9]/.test(password)) s++;
     if (password.length >= 12 || /[^a-zA-Z0-9]/.test(password)) s++;
@@ -50,8 +51,8 @@ export default function SignUpPage() {
       return;
     }
 
-    if (password.length < 8) {
-      setError("Password must be at least 8 characters");
+    if (password.length < PASSWORD_MIN_LENGTH) {
+      setError(`Password must be at least ${PASSWORD_MIN_LENGTH} characters`);
       return;
     }
 
@@ -171,10 +172,10 @@ export default function SignUpPage() {
               type={showPassword ? "text" : "password"}
               autoComplete="new-password"
               required
-              minLength={8}
+              minLength={PASSWORD_MIN_LENGTH}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder="At least 8 characters"
+              placeholder={`At least ${PASSWORD_MIN_LENGTH} characters`}
               aria-describedby="password-strength"
               className={cn(inputClass, "pr-10")}
             />

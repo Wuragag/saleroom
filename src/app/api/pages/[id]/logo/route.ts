@@ -3,8 +3,9 @@ import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { checkPageAccess } from "@/lib/team-auth";
 import { put, del } from "@vercel/blob";
-import { rateLimit, getClientIp } from "@/lib/rate-limit";
+import { rateLimit } from "@/lib/rate-limit";
 import { withErrorHandler } from "@/lib/api-error";
+import { IMAGE_EXTENSION, sniffImageType } from "@/lib/image-sniff";
 
 // No SVG: next/image can't serve remote SVGs without dangerouslyAllowSVG,
 // which this app deliberately keeps off (public bucket + optimizer surface).
@@ -29,7 +30,8 @@ export const POST = withErrorHandler(async (
   }
 
   const { success } = await logoLimiter.limit(
-    `${session.user.id}:${getClientIp(request)}`
+    // Per user, not per user+IP: rotating IPs must not reset the budget.
+    `user:${session.user.id}`
   );
   if (!success) {
     return NextResponse.json(
@@ -67,10 +69,15 @@ export const POST = withErrorHandler(async (
     return NextResponse.json({ error: "File size must be under 2 MB" }, { status: 400 });
   }
 
-  const ext = file.type === "image/jpeg" ? "jpg" : file.type.split("/")[1];
-  const filename = `logos/${id}-${Date.now()}.${ext}`;
+  // Trust the bytes, not the declared type (see lib/image-sniff.ts).
   const buffer = Buffer.from(await file.arrayBuffer());
-  const blob = await put(filename, buffer, { access: "public", contentType: file.type });
+  const sniffed = sniffImageType(buffer);
+  if (!sniffed) {
+    return NextResponse.json({ error: "File must be a JPEG, PNG or WebP image" }, { status: 400 });
+  }
+  const ext = IMAGE_EXTENSION[sniffed];
+  const filename = `logos/${id}-${Date.now()}.${ext}`;
+  const blob = await put(filename, buffer, { access: "public", contentType: sniffed });
 
   // Best-effort cleanup of the old logo blob — but ONLY if this page owns it.
   // logoUrl can point at a shared blob (the team brand kit's logo inherited at

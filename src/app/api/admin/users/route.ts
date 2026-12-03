@@ -35,6 +35,7 @@ export const GET = withErrorHandler(async (request: Request) => {
         name: true,
         email: true,
         isAdmin: true,
+        mfaEnabledAt: true,
         createdAt: true,
         teamMemberships: {
           orderBy: { createdAt: "asc" },
@@ -64,6 +65,7 @@ export const GET = withErrorHandler(async (request: Request) => {
       name: u.name,
       email: u.email,
       isAdmin: u.isAdmin,
+      mfaEnabled: !!u.mfaEnabledAt,
       createdAt: u.createdAt,
       role: membership?.role ?? null,
       team: membership?.team

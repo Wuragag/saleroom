@@ -37,6 +37,10 @@ const SessionRecorder = dynamic(
 const SESSION_API = "/api/buyer/session";
 const EVENTS_API  = "/api/buyer/events";
 
+// Every write must carry the session's write token (see lib/buyer-write-token.ts;
+// that module is server-only, so the header name is repeated here).
+const WRITE_TOKEN_HEADER = "x-buyer-token";
+
 const HEARTBEAT_INTERVAL_MS = 60_000;
 
 const VISITOR_ID_KEY = "db_visitor_id";
@@ -105,12 +109,14 @@ export function BuyerAnalyticsTracker({ pageId, initialTabId, initialTabName, re
 
   // Refs are stable across renders — no re-renders needed for tracker state
   const sessionIdRef   = useRef<string | null>(null);
+  const writeTokenRef  = useRef<string>("");
   // Mirrors sessionIdRef as state purely to trigger mounting SessionRecorder
   // once a session id is available (recording is opt-in, most pages never need this)
   const [recorderSessionId, setRecorderSessionId] = useState<string | null>(null);
   // On a resumed session, start recording chunks after the existing ones so
   // the earlier visit's replay is appended to, not overwritten.
   const [recorderChunkStart, setRecorderChunkStart] = useState(0);
+  const [recorderWriteToken, setRecorderWriteToken] = useState("");
   // Visible-time only — hidden/background time doesn't count as engagement
   const visibleTimeRef = useRef<VisibleTimeTracker | null>(null);
   // Seconds already accumulated by a resumed session (seeded from the server)
@@ -215,7 +221,7 @@ export function BuyerAnalyticsTracker({ pageId, initialTabId, initialTabName, re
         await fetch(EVENTS_API, {
           method:    "POST",
           keepalive: true,
-          headers:   { "Content-Type": "application/json" },
+          headers:   { "Content-Type": "application/json", [WRITE_TOKEN_HEADER]: writeTokenRef.current },
           body:      JSON.stringify({ sessionId: sessionIdRef.current, events: batch }),
         });
       } catch {/* non-critical */}
@@ -229,7 +235,7 @@ export function BuyerAnalyticsTracker({ pageId, initialTabId, initialTabName, re
         await fetch(`${SESSION_API}/${sessionIdRef.current}`, {
           method:    "PATCH",
           keepalive: true,
-          headers:   { "Content-Type": "application/json" },
+          headers:   { "Content-Type": "application/json", [WRITE_TOKEN_HEADER]: writeTokenRef.current },
           body:      JSON.stringify({
             duration:         h.currentDurationSeconds(),
             tabViews,
@@ -269,8 +275,10 @@ export function BuyerAnalyticsTracker({ pageId, initialTabId, initialTabName, re
         const data = await res.json();
         if (aborted) return;
         sessionIdRef.current = data.sessionId;
+        writeTokenRef.current = typeof data.writeToken === "string" ? data.writeToken : "";
         if (recordingEnabled) {
           setRecorderChunkStart(Number(data.recordingChunkCount) || 0);
+          setRecorderWriteToken(writeTokenRef.current);
           setRecorderSessionId(data.sessionId);
         }
 
@@ -435,7 +443,13 @@ export function BuyerAnalyticsTracker({ pageId, initialTabId, initialTabName, re
   }, []);
 
   if (recordingEnabled && replayAllowed && recorderSessionId) {
-    return <SessionRecorder sessionId={recorderSessionId} startChunkIndex={recorderChunkStart} />;
+    return (
+      <SessionRecorder
+        sessionId={recorderSessionId}
+        writeToken={recorderWriteToken}
+        startChunkIndex={recorderChunkStart}
+      />
+    );
   }
   return null; // purely behavioral, no UI
 }

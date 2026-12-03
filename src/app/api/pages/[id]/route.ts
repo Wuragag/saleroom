@@ -3,10 +3,12 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { checkPageAccess } from "@/lib/team-auth";
 import { canSetPassword } from "@/lib/plan-limits";
-import { withErrorHandler } from "@/lib/api-error";
+import { withErrorHandler, safeJson } from "@/lib/api-error";
+import { normalizePageUpdate, validatePageUpdate } from "@/lib/page-update-input";
 import { validatePageStylePatch } from "@/lib/page-style-validation";
 import bcrypt from "bcryptjs";
 import slugify from "slugify";
+import { auditSession } from "@/lib/audit-log";
 
 function generateSlug(title: string): string {
   const base = slugify(title, { lower: true, strict: true });
@@ -43,7 +45,11 @@ export const PUT = withErrorHandler(async (
   { params }: { params: Promise<{ id: string }> }
 ) => {
   const { id } = await params;
-  const body = await request.json();
+  const raw = await safeJson<Record<string, unknown>>(request);
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+  }
+  const body = normalizePageUpdate(raw);
 
   // Visibility change: only the page creator can change it
   if (body.visibility !== undefined) {
@@ -64,6 +70,15 @@ export const PUT = withErrorHandler(async (
   if (!access.authorized) {
     const status = !access.session ? 401 : access.reason === "Page not found" ? 404 : 403;
     return NextResponse.json({ error: access.reason }, { status });
+  }
+
+  const inputCheck = validatePageUpdate(body, {
+    logoUrl: access.page?.logoUrl ?? "",
+    coverImage: access.page?.coverImage ?? "",
+    links: access.page?.links ?? null,
+  });
+  if (!inputCheck.ok) {
+    return NextResponse.json({ error: inputCheck.error, field: inputCheck.field }, { status: 400 });
   }
 
   const styleCheck = validatePageStylePatch(body);
@@ -133,7 +148,7 @@ export const PUT = withErrorHandler(async (
       }
     }
     updateData.password = body.password
-      ? await bcrypt.hash(body.password, 10)
+      ? await bcrypt.hash(body.password as string, 10)
       : null;
   }
   if (body.tags !== undefined) updateData.tags = body.tags;
@@ -169,6 +184,10 @@ export const DELETE = withErrorHandler(async (
 
   await prisma.page.delete({
     where: { id },
+  });
+  await auditSession(access.session, "page.deleted", request, {
+    teamId: access.page?.teamId ?? null,
+    meta: { pageId: id, title: access.page?.title, ownerId: access.page?.userId },
   });
 
   return new NextResponse(null, { status: 204 });
