@@ -325,3 +325,39 @@ principal, `*For` ACL — except Z1 inherited via list helpers).
 
 Suggested fix order: Z1, A1, review items 2–3 (gate bypasses), A4/Z3
 (impersonation), A2/A3, then the rest.
+
+---
+
+## Round 2: AI-generated-code threat review and compliance controls
+
+Checked against the failure classes that 2026 research on AI-assisted ("vibe
+coded") applications reports most often: missing authorization / IDOR, SSRF,
+XSS and CSS injection, indirect prompt injection and markdown/image
+exfiltration, MCP tool abuse and OAuth scope gaps, mass assignment, leaked
+secrets, missing security headers, denial of wallet, vulnerable or
+hallucinated dependencies. Sources: Cloud Security Alliance Labs (vibe-coding
+CVE surge, MCP security, indirect prompt injection in the wild), vibe-eval.com
+monthly reports (Aug, Nov 2026), Vibe Security Radar, OWASP GenAI LLM01:2026,
+NSA MCP security CSI, the July 2026 Next.js advisories (fixed in 15.5.21;
+we run 15.5.29), arXiv 2608.00150 and 2608.20963.
+
+| # | Finding | Fix | Commit |
+|---|---|---|---|
+| R1 | `PUT /api/pages/[id]` accepted arbitrary slug/links/tags/media URLs (mass assignment, `javascript:` links, off-site images) | `validatePageUpdate` (`lib/page-update-input.ts`) | df10d6e |
+| R2 | Uploads trusted the declared MIME type | Magic-byte sniffing (`lib/image-sniff.ts`) on all four upload routes | df10d6e |
+| R3 | Page-view duration PATCH writable by anyone holding a view id | Scoped HMAC write token | df10d6e |
+| R4 | Email gate: typing a shared contact's address handed out their ref token and let the visitor rename them | Gate pass cookie only; `PageContact.selfRegistered` | df10d6e |
+| R5 | Form synced-block fallback not scoped to the page/team | Scoped to embedded blocks of the page's team | df10d6e |
+| R6 | textStyle `color` reached inline CSS unfiltered (overlay + data exfiltration via `background-image`) | `lib/safe-css.ts` on render and in AI output | df10d6e |
+| R7 | AI/import output: unsafe hrefs, arbitrary media URLs, any node type; prompt data unframed | `sanitizeDoc` media allowlist, safe hrefs, standard nodes for imports, `asPromptData` | df10d6e |
+| R8 | Raw model output / SDK errors echoed to users | Generic messages, details logged | df10d6e |
+| R9 | MCP returned visitor-written text unlabelled (indirect prompt injection) | `lib/untrusted.ts`, `notice` field, server instructions | bc987ea |
+| R10 | MCP `share_page` could email any address in one call (exfiltration) | Preview + HMAC confirm token for new recipients; 200 emails/user/day | bc987ea |
+| R11 | OAuth `read` scope advisory only | Read-only grants get only `readOnlyHint` tools | bc987ea |
+| R12 | MCP tool errors leaked Prisma messages; AI/upload limits keyed per user+IP | Generic tool errors; per-user keys; per-IP pre-auth MCP limit | bc987ea |
+| R13 | Production advisories: DOMPurify, happy-dom (host code execution), zod, postcss | Upgraded; nodeName shim keeps DOMPurify sanitizing under happy-dom | f59da3b |
+
+Compliance controls added (2535bd9): TOTP MFA (required for admins), full
+audit trail with admin/team views, retention cron, password and session
+policies, security CI (npm audit, gitleaks, CodeQL, Dependabot). The
+documentation set is in `docs/compliance/`.
