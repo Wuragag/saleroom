@@ -1,7 +1,9 @@
 import { prisma } from "@/lib/prisma";
 import { NextResponse } from "next/server";
 import { rateLimit, getClientIp } from "@/lib/rate-limit";
-import { withErrorHandler } from "@/lib/api-error";
+import { withErrorHandler, safeJson } from "@/lib/api-error";
+import { BUYER_WRITE_TOKEN_HEADER, verifyWriteToken } from "@/lib/buyer-write-token";
+import { pageAuthSecret } from "@/lib/page-gate";
 
 const limiter = rateLimit({ limit: 20, window: "60s", prefix: "analytics-view-duration" });
 
@@ -18,8 +20,14 @@ export const PATCH = withErrorHandler(async (
     return NextResponse.json({ error: "Too many requests" }, { status: 429 });
   }
 
-  const { duration } = await req.json();
-  if (typeof duration !== "number") {
+  // Only the client that created the view holds its write token.
+  if (!verifyWriteToken("page-view", viewId, req.headers.get(BUYER_WRITE_TOKEN_HEADER), pageAuthSecret())) {
+    return NextResponse.json({ error: "View not found" }, { status: 404 });
+  }
+
+  const body = await safeJson<{ duration?: unknown }>(req);
+  const duration = body?.duration;
+  if (typeof duration !== "number" || !Number.isFinite(duration)) {
     return NextResponse.json(
       { error: "duration required" },
       { status: 400 }

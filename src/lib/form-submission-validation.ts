@@ -46,6 +46,26 @@ export function findFormBlockSchema(
   return blocks.find((block) => block.formId === formId) ?? null;
 }
 
+/**
+ * Synced block ids a page actually embeds — top-level nodes only, the same
+ * rule resolveSyncedBlocks applies when rendering, so a form is accepted only
+ * if it is really shown on this page.
+ */
+export function collectSyncedBlockIds(rawDocs: string[]): string[] {
+  const ids = new Set<string>();
+  for (const raw of rawDocs) {
+    const doc = parseDoc(raw);
+    if (!isRecord(doc) || !Array.isArray(doc.content)) continue;
+    for (const node of doc.content) {
+      if (isRecord(node) && node.type === "syncedBlock" && isRecord(node.attrs)) {
+        const id = node.attrs.syncedBlockId;
+        if (typeof id === "string" && id) ids.add(id);
+      }
+    }
+  }
+  return Array.from(ids);
+}
+
 export function missingRequiredFields(
   fields: FormFieldSchema[],
   data: Record<string, unknown>

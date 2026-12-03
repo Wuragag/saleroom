@@ -69,7 +69,7 @@ export async function sharePageWithContacts(
       companyName: typeof input.company === "string" ? input.company : null,
     });
 
-    const contact = await prisma.pageContact.upsert({
+    let contact = await prisma.pageContact.upsert({
       where: { pageId_email: { pageId: page.id, email } },
       update: {
         ...(input.name ? { name: input.name.trim() } : {}),
@@ -83,6 +83,16 @@ export async function sharePageWithContacts(
         refToken: nanoid(12),
       },
     });
+
+    // A contact someone created by typing this address at the email gate:
+    // the seller is now vouching for the address, so issue a token only the
+    // real recipient (via this email) will see.
+    if (contact.selfRegistered) {
+      contact = await prisma.pageContact.update({
+        where: { id: contact.id },
+        data: { refToken: nanoid(12), selfRegistered: false },
+      });
+    }
 
     const link = trackingLink(opts.appUrl, page.slug, contact.refToken);
     created.push({

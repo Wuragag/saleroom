@@ -1,7 +1,9 @@
 import { prisma } from "@/lib/prisma";
 import { NextResponse } from "next/server";
 import { rateLimit, getClientIp } from "@/lib/rate-limit";
-import { withErrorHandler } from "@/lib/api-error";
+import { withErrorHandler, safeJson } from "@/lib/api-error";
+import { signWriteToken } from "@/lib/buyer-write-token";
+import { pageAuthSecret } from "@/lib/page-gate";
 import { isBotUserAgent } from "@/lib/bot-detect";
 
 const limiter = rateLimit({ limit: 20, window: "60s", prefix: "analytics-view" });
@@ -19,8 +21,9 @@ export const POST = withErrorHandler(async (req: Request) => {
     return NextResponse.json({ error: "Too many requests" }, { status: 429 });
   }
 
-  const { pageId } = await req.json();
-  if (!pageId) {
+  const body = await safeJson<{ pageId?: unknown }>(req);
+  const pageId = typeof body?.pageId === "string" ? body.pageId : "";
+  if (!pageId || pageId.length > 64) {
     return NextResponse.json(
       { error: "pageId required" },
       { status: 400 }
@@ -37,5 +40,9 @@ export const POST = withErrorHandler(async (req: Request) => {
   }
 
   const view = await prisma.pageView.create({ data: { pageId } });
-  return NextResponse.json({ viewId: view.id });
+  // The duration PATCH must present this token: view ids aren't secret.
+  return NextResponse.json({
+    viewId: view.id,
+    writeToken: signWriteToken("page-view", view.id, pageAuthSecret()),
+  });
 });

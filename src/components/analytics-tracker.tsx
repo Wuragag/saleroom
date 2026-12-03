@@ -9,6 +9,8 @@ interface AnalyticsTrackerProps {
 
 export function AnalyticsTracker({ pageId }: AnalyticsTrackerProps) {
   const [viewId, setViewId] = useState<string | null>(null);
+  // Required by the duration PATCH (x-buyer-token), see lib/buyer-write-token.ts.
+  const writeTokenRef = useRef("");
 
   // Create the pageView client-side on mount (moved from server component to enable ISR caching)
   useEffect(() => {
@@ -19,7 +21,10 @@ export function AnalyticsTracker({ pageId }: AnalyticsTrackerProps) {
     })
       .then((res) => res.json())
       .then((data) => {
-        if (data.viewId) setViewId(data.viewId);
+        if (data.viewId) {
+          writeTokenRef.current = typeof data.writeToken === "string" ? data.writeToken : "";
+          setViewId(data.viewId);
+        }
       })
       .catch(() => {});
   }, [pageId]);
@@ -43,7 +48,7 @@ export function AnalyticsTracker({ pageId }: AnalyticsTrackerProps) {
       fetch(`/api/analytics/view/${viewId}`, {
         method: "PATCH",
         keepalive: true,
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "x-buyer-token": writeTokenRef.current },
         body: JSON.stringify({ duration: tracker.getSeconds() }),
       }).catch(() => {});
     };

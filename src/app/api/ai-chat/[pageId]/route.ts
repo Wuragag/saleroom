@@ -13,6 +13,7 @@ import {
 } from "@/lib/ai-credits";
 import {
   callClaudeWithRetries,
+  collectMediaUrls,
   extractJson,
   sanitizeDoc,
   sanitizeStylePatch,
@@ -311,6 +312,9 @@ async function handleBuildTab(
   const content = parsed
     ? sanitizeDoc(parsed.content, {
         allowedSyncedBlockIds: new Set(syncedBlocks.map((b) => b.id)),
+        // A new tab has no media of its own yet: uploads and known embed
+        // providers only.
+        mediaAllowlist: new Set(),
       })
     : null;
   if (!content) {
@@ -404,6 +408,8 @@ async function handleEdit(body: any, teamId: string | null, userId: string) {
   const ops = sanitizeOps(parsed.ops, {
     validTabIds: new Set(tabs.map((t) => t.id)),
     allowedSyncedBlockIds: new Set(syncedBlocks.map((b) => b.id)),
+    // Media the page already shows; anything new must be an upload.
+    mediaAllowlist: collectMediaUrls(tabs.map((t) => t.content)),
   });
 
   return NextResponse.json({

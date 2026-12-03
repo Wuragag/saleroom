@@ -5,6 +5,7 @@ import { getUserTeamId, requireTeamOwner } from "@/lib/team-auth";
 import { put, del } from "@vercel/blob";
 import { rateLimit, getClientIp } from "@/lib/rate-limit";
 import { withErrorHandler } from "@/lib/api-error";
+import { IMAGE_EXTENSION, sniffImageType } from "@/lib/image-sniff";
 
 // No SVG: next/image can't serve remote SVGs without dangerouslyAllowSVG,
 // which this app deliberately keeps off (public bucket + optimizer surface).
@@ -82,10 +83,15 @@ export const POST = withErrorHandler(async (request: Request) => {
     return NextResponse.json({ error: "File size must be under 2 MB" }, { status: 400 });
   }
 
-  const ext = file.type === "image/jpeg" ? "jpg" : file.type.split("/")[1];
-  const filename = `brand-logos/${teamId}-${Date.now()}.${ext}`;
+  // Trust the bytes, not the declared type (see lib/image-sniff.ts).
   const buffer = Buffer.from(await file.arrayBuffer());
-  const blob = await put(filename, buffer, { access: "public", contentType: file.type });
+  const sniffed = sniffImageType(buffer);
+  if (!sniffed) {
+    return NextResponse.json({ error: "File must be a JPEG, PNG or WebP image" }, { status: 400 });
+  }
+  const ext = IMAGE_EXTENSION[sniffed];
+  const filename = `brand-logos/${teamId}-${Date.now()}.${ext}`;
+  const blob = await put(filename, buffer, { access: "public", contentType: sniffed });
 
   // Best-effort cleanup of the old logo blob — pages created while it was
   // active may still reference it, so only delete blobs this kit owns.

@@ -13,6 +13,14 @@ export const PAGE_AUTH_TTL_MS = 24 * 60 * 60 * 1000;
 
 export const pageAuthCookieName = (pageId: string) => `page_auth_${pageId}`;
 export const refCookieName = (pageId: string) => `db_ref_${pageId}`;
+/**
+ * Email gate passed by an address that already had a contact on this page.
+ * Signed, not a contact token: handing out the existing contact's refToken
+ * let anyone who knew a recipient's email become that recipient in the
+ * seller's analytics (and read their personal tracking token).
+ */
+export const gatePassCookieName = (pageId: string) => `db_gate_${pageId}`;
+export const GATE_PASS_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 /** Pre-rebrand ref cookie name, still honoured so in-flight refs survive. */
 export const legacyRefCookieName = (pageId: string) => `sr_ref_${pageId}`;
 
@@ -28,6 +36,43 @@ function mac(secret: string, pageId: string, passwordHash: string, exp: number):
   return createHmac("sha256", secret)
     .update(`${pageId}:${passwordHash}:${exp}`)
     .digest("hex");
+}
+
+/** `<expiryMs>.<hmac>` check shared by the page-auth and gate-pass cookies. */
+function verifyExpiringToken(
+  token: string | undefined | null,
+  now: number,
+  macFor: (exp: number) => string
+): boolean {
+  if (!token) return false;
+  const dot = token.indexOf(".");
+  if (dot <= 0) return false;
+  const expStr = token.slice(0, dot);
+  if (!/^\d{1,16}$/.test(expStr)) return false;
+  const exp = Number(expStr);
+  if (exp <= now) return false;
+  const given = Buffer.from(token.slice(dot + 1));
+  const expected = Buffer.from(macFor(exp));
+  return given.length === expected.length && timingSafeEqual(given, expected);
+}
+
+function gatePassMac(secret: string, pageId: string, exp: number): string {
+  return createHmac("sha256", secret).update(`email-gate:v1:${pageId}:${exp}`).digest("hex");
+}
+
+/** Token for the `db_gate_<id>` cookie: `<expiryMs>.<hmac>`. */
+export function signGatePass(pageId: string, secret: string, now: number = Date.now()): string {
+  const exp = now + GATE_PASS_TTL_MS;
+  return `${exp}.${gatePassMac(secret, pageId, exp)}`;
+}
+
+export function verifyGatePass(
+  token: string | undefined | null,
+  pageId: string,
+  secret: string,
+  now: number = Date.now()
+): boolean {
+  return verifyExpiringToken(token, now, (exp) => gatePassMac(secret, pageId, exp));
 }
 
 /** Token for the `page_auth_<id>` cookie: `<expiryMs>.<hmac>`. */
@@ -49,16 +94,7 @@ export function verifyPageAuthToken(
   secret: string,
   now: number = Date.now()
 ): boolean {
-  if (!token) return false;
-  const dot = token.indexOf(".");
-  if (dot <= 0) return false;
-  const expStr = token.slice(0, dot);
-  if (!/^\d{1,16}$/.test(expStr)) return false;
-  const exp = Number(expStr);
-  if (exp <= now) return false;
-  const given = Buffer.from(token.slice(dot + 1));
-  const expected = Buffer.from(mac(secret, pageId, passwordHash, exp));
-  return given.length === expected.length && timingSafeEqual(given, expected);
+  return verifyExpiringToken(token, now, (exp) => mac(secret, pageId, passwordHash, exp));
 }
 
 interface CookieReader {
@@ -115,7 +151,11 @@ export async function buyerGateState(
       page.password,
       pageAuthSecret()
     );
-  return { emailOk: !page.requireEmail || refToken !== null, passwordOk, refToken };
+  const emailOk =
+    !page.requireEmail ||
+    refToken !== null ||
+    verifyGatePass(cookies.get(gatePassCookieName(page.id))?.value, page.id, pageAuthSecret());
+  return { emailOk, passwordOk, refToken };
 }
 
 /** True when the visitor has passed every gate the page has. */

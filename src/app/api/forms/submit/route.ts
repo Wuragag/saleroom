@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { rateLimit, getClientIp } from "@/lib/rate-limit";
 import { withErrorHandler, safeJson } from "@/lib/api-error";
 import {
+  collectSyncedBlockIds,
   findFormBlockSchema,
   missingRequiredFields,
 } from "@/lib/form-submission-validation";
@@ -61,13 +62,13 @@ export const POST = withErrorHandler(async (req: Request) => {
 
   // The form must actually be on the page: in its own content, or inside a
   // team synced block it embeds (resolved at render time, so look there too).
-  let formSchema = findFormBlockSchema(
-    [page.content, ...page.tabs.map((tab) => tab.content)],
-    formId
-  );
-  if (!formSchema && page.teamId) {
+  const pageDocs = [page.content, ...page.tabs.map((tab) => tab.content)];
+  let formSchema = findFormBlockSchema(pageDocs, formId);
+  const embeddedBlockIds = collectSyncedBlockIds(pageDocs);
+  if (!formSchema && page.teamId && embeddedBlockIds.length > 0) {
+    // Only blocks this page embeds — not every block the team owns.
     const synced = await prisma.syncedBlock.findMany({
-      where: { teamId: page.teamId },
+      where: { id: { in: embeddedBlockIds }, teamId: page.teamId },
       select: { content: true },
     });
     formSchema = findFormBlockSchema(synced.map((b) => b.content), formId);

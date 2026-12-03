@@ -463,15 +463,19 @@ model SyncedBlock {
 // ──── Page Contacts (share tracking) ────
 
 model PageContact {
-  id        String         @id @default(cuid())
-  pageId    String
-  page      Page           @relation(fields: [pageId], references: [id], onDelete: Cascade)
-  email     String
-  name      String?
-  company   String?
-  refToken  String         @unique
-  visitors  BuyerVisitor[]
-  createdAt DateTime       @default(now())
+  id             String         @id @default(cuid())
+  pageId         String
+  page           Page           @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  email          String
+  name           String?
+  company        String?
+  refToken       String         @unique
+  /// Created by a visitor at the email gate (address not proven). Sharing
+  /// with the address later rotates refToken so the real recipient's link
+  /// isn't a token the self-registered visitor already holds.
+  selfRegistered Boolean        @default(false)
+  visitors       BuyerVisitor[]
+  createdAt      DateTime       @default(now())
 
   @@unique([pageId, email])
   @@index([pageId])

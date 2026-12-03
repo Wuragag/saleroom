@@ -5,13 +5,17 @@ import { prisma } from "@/lib/prisma";
 import { rateLimit, getClientIp } from "@/lib/rate-limit";
 import { upsertContactFromActivity } from "@/lib/contacts";
 import { withErrorHandler, safeJson } from "@/lib/api-error";
-import { refCookieName } from "@/lib/page-gate";
+import { GATE_PASS_TTL_MS, gatePassCookieName, pageAuthSecret, refCookieName, signGatePass } from "@/lib/page-gate";
 
 const limiter = rateLimit({ limit: 10, window: "60s", prefix: "email-gate" });
 
 /**
  * POST /api/pages/[id]/gate
- * Email gate submission: creates/finds a PageContact and sets a ref cookie.
+ * Email gate submission. A new address gets its own PageContact and ref
+ * cookie. An address that already has a contact on this page (someone the
+ * seller shared it with) only passes the gate: the visitor hasn't proven they
+ * own that inbox, so they get neither that contact's ref token nor the power
+ * to rename it.
  * Body: { email: string, name?: string }
  */
 export const POST = withErrorHandler(async (
@@ -63,27 +67,45 @@ export const POST = withErrorHandler(async (
       { email, name }
     );
 
-    // Upsert the contact
-    const contact = await prisma.pageContact.upsert({
-      where: { pageId_email: { pageId, email } },
-      update: { ...(name ? { name } : {}) },
-      create: {
-        pageId,
-        email,
-        name,
-        refToken: nanoid(12),
-      },
-    });
-
-    // Set the ref cookie so future visits bypass the gate
     const cookieStore = await cookies();
-    cookieStore.set(refCookieName(pageId), contact.refToken, {
+    const cookieOptions = {
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
       path: "/p/",
-      sameSite: "lax",
-      maxAge: 30 * 24 * 60 * 60, // 30 days
+      sameSite: "lax" as const,
+    };
+
+    const existing = await prisma.pageContact.findUnique({
+      where: { pageId_email: { pageId, email } },
+      select: { id: true },
     });
+
+    let created: { refToken: string } | null = null;
+    if (!existing) {
+      try {
+        created = await prisma.pageContact.create({
+          data: { pageId, email, name, refToken: nanoid(12), selfRegistered: true },
+          select: { refToken: true },
+        });
+      } catch (err) {
+        // Lost a race with a concurrent submit for the same address: treat
+        // it as existing.
+        if ((err as { code?: string })?.code !== "P2002") throw err;
+      }
+    }
+
+    if (created) {
+      // Their own contact: future visits bypass the gate and are attributed.
+      cookieStore.set(refCookieName(pageId), created.refToken, {
+        ...cookieOptions,
+        maxAge: 30 * 24 * 60 * 60, // 30 days
+      });
+    } else {
+      cookieStore.set(gatePassCookieName(pageId), signGatePass(pageId, pageAuthSecret()), {
+        ...cookieOptions,
+        maxAge: GATE_PASS_TTL_MS / 1000,
+      });
+    }
 
     return NextResponse.json({ success: true });
   } catch (err) {

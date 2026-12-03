@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
 import { checkPageAccess } from "@/lib/team-auth";
 import { assertCanCreateTabsTx, withResourceLock } from "@/lib/plan-limits";
 import { DEFAULT_TAB_NAME } from "@/lib/constants";

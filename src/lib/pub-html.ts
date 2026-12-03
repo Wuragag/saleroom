@@ -2,6 +2,7 @@ import { getSchema } from "@tiptap/core";
 import type { JSONContent } from "@tiptap/core";
 import { DOMSerializer, Node as PMNode, type Schema } from "@tiptap/pm/model";
 import { Window } from "happy-dom";
+import { safeTextStyleAttrs } from "./safe-css";
 import createDOMPurify from "dompurify";
 import {
   buildPubExtensions,
@@ -70,13 +71,22 @@ function cleanNode(node: unknown, schema: Schema, dropped: string[]): JsonNode |
   }
   const out: JsonNode = { ...n };
   if (Array.isArray(n.marks)) {
-    out.marks = n.marks.filter(
-      (m) =>
-        !!m &&
-        typeof m === "object" &&
-        typeof (m as JsonNode).type === "string" &&
-        has(schema.marks, (m as JsonNode).type as string)
-    );
+    out.marks = n.marks
+      .filter(
+        (m) =>
+          !!m &&
+          typeof m === "object" &&
+          typeof (m as JsonNode).type === "string" &&
+          has(schema.marks, (m as JsonNode).type as string)
+      )
+      .flatMap((m) => {
+        const mark = m as JsonNode;
+        if (mark.type !== "textStyle") return [mark];
+        // Its attrs become inline CSS (see lib/safe-css.ts): keep a plain
+        // color literal or drop the mark.
+        const attrs = safeTextStyleAttrs(mark.attrs);
+        return attrs ? [{ type: "textStyle", attrs }] : [];
+      });
   }
   if (Array.isArray(n.content)) {
     out.content = n.content

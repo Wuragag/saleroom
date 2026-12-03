@@ -12,6 +12,8 @@ vi.mock("@/lib/prisma", () => ({ prisma: prismaMock }));
 import {
   PAGE_AUTH_TTL_MS,
   buyerGateState,
+  signGatePass,
+  verifyGatePass,
   signPageAuthToken,
   verifyPageAuthToken,
   validRefToken,
@@ -99,5 +101,28 @@ describe("buyerGateState", () => {
     expect((await buyerGateState(page, jar({}))).passwordOk).toBe(false);
     const ok = signPageAuthToken("p1", HASH, SECRET);
     expect((await buyerGateState(page, jar({ page_auth_p1: ok }))).passwordOk).toBe(true);
+  });
+});
+
+describe("email gate pass", () => {
+  it("passes the email gate without exposing any contact token", async () => {
+    prismaMock.pageContact.findUnique.mockResolvedValue(null);
+    const page = { id: "p1", password: null, requireEmail: true };
+    const s = await buyerGateState(page, jar({ db_gate_p1: signGatePass("p1", SECRET) }));
+    expect(s).toEqual({ emailOk: true, passwordOk: true, refToken: null });
+  });
+
+  it("is bound to the page, the secret and its expiry", () => {
+    const token = signGatePass("p1", SECRET, NOW);
+    expect(verifyGatePass(token, "p1", SECRET, NOW + 1000)).toBe(true);
+    expect(verifyGatePass(token, "p2", SECRET, NOW + 1000)).toBe(false);
+    expect(verifyGatePass(token, "p1", "other", NOW + 1000)).toBe(false);
+    expect(verifyGatePass(token, "p1", SECRET, NOW + 31 * 24 * 3600 * 1000)).toBe(false);
+    expect(verifyGatePass("1.abc", "p1", SECRET, 0)).toBe(false);
+  });
+
+  it("can't be swapped with a page-password cookie", () => {
+    const pw = signPageAuthToken("p1", HASH, SECRET, NOW);
+    expect(verifyGatePass(pw, "p1", SECRET, NOW + 1000)).toBe(false);
   });
 });
