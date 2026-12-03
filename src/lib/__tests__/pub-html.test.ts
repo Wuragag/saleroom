@@ -192,3 +192,23 @@ describe("parseDocJson", () => {
     expect(parseDocJson('{"type":"doc","content":[]}')).toEqual({ type: "doc", content: [] });
   });
 });
+
+describe("renderPubHtml — analytics hooks", () => {
+  // buyer-analytics-tracker.tsx detects CTAs by these wrappers (CTA_SELECTOR);
+  // if the sanitizer ever strips them, CTA clicks silently stop counting.
+  it("keeps the data-type wrappers the CTA tracker relies on", () => {
+    const { html } = renderPubHtml(
+      {
+        type: "doc",
+        content: [
+          { type: "ctaButton", attrs: { label: "Görüşme planla", url: "https://cal.com/x" } },
+          { type: "banner", attrs: { text: "Offer", emoji: "", bgStyle: "accent", link: "https://x.com", linkLabel: "See" } },
+        ],
+      },
+      { accentColor: ACCENT }
+    );
+    expect(html).toMatch(/data-type="cta-button"[^>]*>\s*<a /);
+    expect(html).toMatch(/data-type="banner"[\s\S]*<a /);
+  });
+});
+

@@ -599,12 +599,17 @@ model SessionRecording {
   id         String       @id @default(cuid())
   sessionId  String
   session    BuyerSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  // One stream per page load: a session resumed in a second browser tab (or
+  // after a reload) records into its own stream so chunks never collide.
+  // "" = rows recorded before streams existed (one legacy stream).
+  streamId   String       @default("")
   chunkIndex Int
   data       String       // JSON-encoded rrweb events for this chunk
   eventCount Int          @default(0)
+  byteSize   Int          @default(0)
   createdAt  DateTime     @default(now())
 
-  @@unique([sessionId, chunkIndex])
+  @@unique([sessionId, streamId, chunkIndex])
   @@index([sessionId])
 }
 

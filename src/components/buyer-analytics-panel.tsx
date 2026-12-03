@@ -15,10 +15,16 @@ import {
   Video,
   type LucideIcon,
 } from "lucide-react";
-import type { BuyerVisitorRow, SectionEngagement, BuyerSessionSummary } from "@/types";
+import type {
+  BuyerVisitorRow,
+  SectionEngagement,
+  BuyerSessionSummary,
+  BuyerAnalyticsSummary,
+} from "@/types";
 import { formatDuration } from "@/lib/format-utils";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { SessionReplayPlayer } from "@/components/session-replay-player";
 
@@ -175,23 +181,33 @@ function formatDate(iso: string): string {
 export function BuyerAnalyticsPanel({ pageId }: BuyerAnalyticsPanelProps) {
   const [range, setRange] = useState<Range>("30d");
   const [visitors, setVisitors] = useState<BuyerVisitorRow[]>([]);
+  const [summary, setSummary] = useState<BuyerAnalyticsSummary | null>(null);
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [replaySessionId, setReplaySessionId] = useState<string | null>(null);
 
-  async function load(r: Range) {
-    setLoading(true);
+  async function load(r: Range, nextPage = 1) {
+    const append = nextPage > 1;
+    if (append) setLoadingMore(true);
+    else setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`/api/buyer/analytics/${pageId}?range=${r}`);
+      const res = await fetch(`/api/buyer/analytics/${pageId}?range=${r}&page=${nextPage}`);
       if (!res.ok) throw new Error(await res.text());
       const data = await res.json();
-      setVisitors(data.visitors);
+      setVisitors((prev) => (append ? [...prev, ...data.visitors] : data.visitors));
+      setSummary(data.summary ?? null);
+      setPage(data.pagination?.page ?? nextPage);
+      setTotalPages(data.pagination?.totalPages ?? 1);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to load");
     } finally {
       setLoading(false);
+      setLoadingMore(false);
     }
   }
 
@@ -234,6 +250,22 @@ export function BuyerAnalyticsPanel({ pageId }: BuyerAnalyticsPanelProps) {
           </button>
         </div>
       </div>
+
+      {summary && !loading && !error && summary.totalVisitors > 0 && (
+        <dl className="grid grid-cols-2 sm:grid-cols-4 divide-x divide-border border-b border-border">
+          {[
+            { label: "Visitors", value: summary.totalVisitors },
+            { label: "Returning", value: summary.uniqueReturning },
+            { label: "High intent", value: summary.highIntentCount },
+            { label: "Avg. score", value: summary.avgScore },
+          ].map((stat) => (
+            <div key={stat.label} className="px-5 py-3">
+              <dt className="text-2xs font-medium text-muted-foreground">{stat.label}</dt>
+              <dd className="text-sm font-semibold tabular-nums text-foreground">{stat.value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
 
       {/* Table */}
       {loading ? (
@@ -357,6 +389,18 @@ export function BuyerAnalyticsPanel({ pageId }: BuyerAnalyticsPanelProps) {
               })}
             </tbody>
           </table>
+          {page < totalPages && (
+            <div className="px-5 py-3 border-t border-border text-center">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => load(range, page + 1)}
+                disabled={loadingMore}
+              >
+                {loadingMore ? "Loading…" : "Load more visitors"}
+              </Button>
+            </div>
+          )}
         </div>
       )}
 
@@ -368,7 +412,7 @@ export function BuyerAnalyticsPanel({ pageId }: BuyerAnalyticsPanelProps) {
               Session replay
             </DialogTitle>
           </DialogHeader>
-          {replaySessionId && <SessionReplayPlayer sessionId={replaySessionId} />}
+          {replaySessionId && <SessionReplayPlayer key={replaySessionId} sessionId={replaySessionId} />}
         </DialogContent>
       </Dialog>
     </div>

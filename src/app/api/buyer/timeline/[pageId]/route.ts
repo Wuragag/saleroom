@@ -7,7 +7,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
-import { getUserTeamId } from "@/lib/team-auth";
+import { checkPageAccessFor } from "@/lib/team-auth";
+import { buyerEventDetail } from "@/lib/buyer-events";
 import { extractEmailFromFormData } from "@/lib/timeline-utils";
 import { withErrorHandler } from "@/lib/api-error";
 import type { TimelineEvent, TimelineEventType, TimelineVisitor } from "@/types";
@@ -31,23 +32,17 @@ export const GET = withErrorHandler(async (
     const url = req.nextUrl.searchParams;
     const range = url.get("range") ?? "30d";
     const cursorParam = url.get("cursor"); // "timestamp|lastId" or legacy ISO timestamp
-    const limit = Math.min(Number(url.get("limit") ?? 50), 100);
+    const rawLimit = Number.parseInt(url.get("limit") ?? "50", 10);
+    const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(rawLimit, 1), 100) : 50;
     const visitorFilter = url.get("visitorId");
     const typeFilter = url.get("types")?.split(",").filter(Boolean) as TimelineEventType[] | undefined;
 
-    // Auth: verify page access. PRIVATE pages are creator-only even when they
-    // still carry the team's id (matches checkPageAccess semantics).
-    const page = await prisma.page.findUnique({
-      where: { id: pageId },
-      select: { userId: true, teamId: true, visibility: true },
-    });
-    if (!page) return NextResponse.json({ error: "Page not found" }, { status: 404 });
-
-    const teamId = await getUserTeamId(session.user.id);
-    const hasAccess =
-      page.userId === session.user.id ||
-      (page.visibility !== "PRIVATE" && !!teamId && page.teamId === teamId);
-    if (!hasAccess) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    // Buyer data follows page visibility — the central page ACL decides.
+    const access = await checkPageAccessFor(session.user.id, pageId, "view");
+    if (!access.authorized) {
+      const status = access.reason === "Page not found" ? 404 : 403;
+      return NextResponse.json({ error: access.reason }, { status });
+    }
 
     const sinceDate = getRangeDate(range);
 
@@ -63,6 +58,11 @@ export const GET = withErrorHandler(async (
         // Legacy: plain ISO timestamp
         cursorDate = new Date(cursorParam);
       }
+    }
+
+    if (cursorDate && Number.isNaN(cursorDate.getTime())) {
+      cursorDate = undefined;
+      cursorLastId = undefined;
     }
 
     // Build date filter — use lte for cursor to include same-timestamp events
@@ -235,8 +235,7 @@ export const GET = withErrorHandler(async (
     for (const ev of buyerEvents) {
       const type: TimelineEventType =
         ev.type === "CTA_CLICK" ? "cta_clicked" : "file_downloaded";
-      let meta: Record<string, string> = {};
-      try { meta = JSON.parse(ev.metadata); } catch { /* empty */ }
+      const meta = buyerEventDetail(ev.type, ev.metadata);
       events.push({
         id: `be-${ev.id}`,
         type,

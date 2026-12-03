@@ -6,7 +6,8 @@
  *   visitorId — UUID generated client-side, stored in localStorage
  *   pageId    — public page ID
  *
- * Returns: { sessionId, visitorDbId, isReturn }
+ * Returns: { sessionId, visitorDbId, isReturn } — or { skipped: true } for
+ * bots and for the page's own seller/team (not buyer engagement).
  */
 
 import { NextRequest, NextResponse } from "next/server";
@@ -17,6 +18,7 @@ import { rateLimit, getClientIp } from "@/lib/rate-limit";
 import { withErrorHandler } from "@/lib/api-error";
 import { isBotUserAgent } from "@/lib/bot-detect";
 import { sendViewNotificationEmail } from "@/lib/email";
+import { isInternalViewer } from "@/lib/internal-viewer";
 
 // 30-minute inactivity window (ms)
 const SESSION_TIMEOUT_MS = 30 * 60 * 1000;
@@ -63,11 +65,19 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
         published: true,
         notifyOnView: true,
         title: true,
+        userId: true,
+        teamId: true,
         user: { select: { email: true } },
       },
     });
     if (!page?.published) {
       return NextResponse.json({ error: "Page not found" }, { status: 404 });
+    }
+
+    // The seller (or a teammate) opening their own live link is QA, not
+    // buyer engagement. The client treats a missing sessionId as "don't track".
+    if (await isInternalViewer(page)) {
+      return NextResponse.json({ skipped: true, reason: "internal" });
     }
 
     // Resolve refToken to a contactId (if valid)
@@ -103,13 +113,10 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
         },
       });
 
-      // If visitor exists but has no contact, link them now
-      if (contactId && !visitor.contactId) {
-        await tx.buyerVisitor.update({
-          where: { id: visitor.id },
-          data: { contactId },
-        });
-      }
+      // No retroactive identity: a visitor first seen anonymously is NOT
+      // relabelled when a personal link later turns up in their browser. That
+      // used to hand an anonymous colleague's whole history to whichever
+      // contact's link was forwarded to them.
 
       // Check for a recent session (within timeout window)
       const recentSession = await tx.buyerSession.findFirst({
@@ -131,15 +138,8 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
           where: { sessionId: recentSession.id },
           select: { tabId: true, tabName: true, duration: true, viewCount: true },
         });
-        // Resume after the highest stored chunk index, not the row count.
-        // A dropped non-retriable chunk can leave gaps; using count would then
-        // overwrite a later chunk on the next visit.
-        const recordingChunkMax = await tx.sessionRecording.aggregate({
-          where: { sessionId: recentSession.id },
-          _max: { chunkIndex: true },
-        });
-        const recordingChunkCount = (recordingChunkMax._max.chunkIndex ?? -1) + 1;
-        return { session: recentSession, visitor, isNew: false, tabViews, recordingChunkCount };
+        // (Replay needs no resume state: every page load records its own stream.)
+        return { session: recentSession, visitor, isNew: false, tabViews };
       }
 
       // New session
@@ -200,7 +200,6 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
             resumed: true,
             duration: result.session.duration,
             tabViews: result.tabViews ?? [],
-            recordingChunkCount: result.recordingChunkCount ?? 0,
           }),
     });
   } catch (err: unknown) {

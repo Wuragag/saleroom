@@ -45,20 +45,19 @@ export const POST = withErrorHandler(async (
       },
     });
 
-    if (!page) {
+    // This route is unauthenticated and page ids are visible in public HTML:
+    // only a page that is actually serving an email gate may be written to,
+    // otherwise any page id becomes a write path into its contact list.
+    if (!page || !page.published || !page.requireEmail) {
       return NextResponse.json({ error: "Page not found" }, { status: 404 });
     }
 
     // An email-gate signup is a capture moment — mirror it into the canonical
     // Contacts book (fire-safe, adds no failure mode to this public route).
-    // Only for pages actually serving a gate: this route is unauthenticated,
-    // so an arbitrary page id must not be a write path into a team's book.
-    if (page.requireEmail && page.published) {
-      await upsertContactFromActivity(
-        { teamId: page.teamId, userId: page.userId },
-        { email, name }
-      );
-    }
+    await upsertContactFromActivity(
+      { teamId: page.teamId, userId: page.userId },
+      { email, name }
+    );
 
     // Upsert the contact
     const contact = await prisma.pageContact.upsert({

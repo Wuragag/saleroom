@@ -10,6 +10,7 @@
  */
 import { prisma } from "@/lib/prisma";
 import { accessiblePageWhere } from "@/lib/team-auth";
+import { buyerEventDetail } from "@/lib/buyer-events";
 import { extractEmailFromFormData } from "@/lib/timeline-utils";
 import type { ActivityFeedItem, TimelineEventType } from "@/types";
 
@@ -129,12 +130,8 @@ export async function listWorkspaceActivity(
   for (const ev of buyerEvents) {
     const type: TimelineEventType =
       ev.type === "CTA_CLICK" ? "cta_clicked" : "file_downloaded";
-    let meta: Record<string, string> = {};
-    try {
-      meta = JSON.parse(ev.metadata);
-    } catch {
-      /* ignore malformed metadata */
-    }
+    // Bounded, whitelisted fields only — this feed reaches AI assistants via MCP.
+    const meta = buyerEventDetail(ev.type, ev.metadata);
     pushItem(ev.session.pageId, {
       id: `be-${ev.id}`,
       type,

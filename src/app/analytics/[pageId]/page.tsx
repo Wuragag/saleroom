@@ -76,15 +76,29 @@ export default async function PageAnalyticsDetail({
       select: { id: true, name: true },
       orderBy: { order: "asc" },
     }),
-    prisma.buyerSession.findMany({
-      where: { pageId },
-      select: {
-        tabViews: {
-          select: { tabId: true, tabName: true, duration: true, viewCount: true },
-        },
-      },
-      take: 1000,
-    }),
+    // Totals across *all* sessions, computed in the database (this used to
+    // fold an arbitrary, unordered 1000-session subset with no scroll data).
+    prisma.$queryRaw<
+      { tabId: string; tabName: string; duration: bigint; viewCount: bigint; maxScroll: number | null }[]
+    >`
+      SELECT tv."tabId",
+             MAX(tv."tabName") AS "tabName",
+             SUM(tv."duration")::bigint AS "duration",
+             SUM(tv."viewCount")::bigint AS "viewCount",
+             (
+               SELECT MAX(substring(e."type" FROM 8)::int)
+               FROM "BuyerEvent" e
+               JOIN "BuyerSession" s2 ON s2."id" = e."sessionId"
+               WHERE s2."pageId" = ${pageId}
+                 AND e."type" LIKE 'SCROLL\_%'
+                 AND e."metadata" LIKE '{%'
+                 AND (e."metadata"::jsonb ->> 'tabId') = tv."tabId"
+             ) AS "maxScroll"
+      FROM "BuyerTabView" tv
+      JOIN "BuyerSession" s ON s."id" = tv."sessionId"
+      WHERE s."pageId" = ${pageId}
+      GROUP BY tv."tabId"
+    `,
   ]);
 
   const totalViews = viewStats._count.id;
@@ -94,9 +108,17 @@ export default async function PageAnalyticsDetail({
   // Deck-order section engagement across all buyer sessions; unopened tabs
   // stay visible as explicit "Not viewed" rows.
   const sections = mergeWithPageTabs(
-    aggregateSections(
-      buyerSessions.map((s) => ({ tabViews: s.tabViews, scrollEvents: [] }))
-    ),
+    aggregateSections([
+      {
+        tabViews: buyerSessions.map((r) => ({
+          tabId: r.tabId,
+          tabName: r.tabName,
+          duration: Number(r.duration),
+          viewCount: Number(r.viewCount),
+        })),
+        scrollEvents: buyerSessions.map((r) => ({ tabId: r.tabId, depth: r.maxScroll ?? 0 })),
+      },
+    ]),
     tabs
   );
 

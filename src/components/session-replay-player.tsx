@@ -26,6 +26,9 @@ export function SessionReplayPlayer({ sessionId }: Props) {
   const playerRef = useRef<{ $destroy?: () => void } | null>(null);
   const [state, setState] = useState<LoadState>("loading");
   const [retryKey, setRetryKey] = useState(0);
+  // A session open in two tabs at once yields several playable groups.
+  const [group, setGroup] = useState(0);
+  const [groups, setGroups] = useState<Array<{ startedAt: string; eventCount: number }>>([]);
 
   useEffect(() => {
     let cancelled = false;
@@ -37,7 +40,7 @@ export function SessionReplayPlayer({ sessionId }: Props) {
 
     async function load() {
       try {
-        const res = await fetch(`/api/buyer/session/${sessionId}/recording`, {
+        const res = await fetch(`/api/buyer/session/${sessionId}/recording?group=${group}`, {
           cache: "no-store",
           signal: controller.signal,
         });
@@ -46,6 +49,7 @@ export function SessionReplayPlayer({ sessionId }: Props) {
         const events = Array.isArray(data.events) ? data.events : [];
 
         if (cancelled) return;
+        setGroups(Array.isArray(data.groups) ? data.groups : []);
         if (events.length < 2) {
           setState("empty");
           return;
@@ -82,7 +86,7 @@ export function SessionReplayPlayer({ sessionId }: Props) {
       playerRef.current?.$destroy?.();
       playerRef.current = null;
     };
-  }, [sessionId, retryKey]);
+  }, [sessionId, retryKey, group]);
 
   useEffect(() => {
     if (state !== "offline") return;
@@ -98,6 +102,28 @@ export function SessionReplayPlayer({ sessionId }: Props) {
   }
 
   return (
+    <div className="flex flex-col gap-3">
+      {groups.length > 1 && (
+        <div role="tablist" aria-label="Browser tabs" className="flex items-center gap-1.5 text-xs">
+          <span className="text-muted-foreground mr-1">Opened in {groups.length} tabs at once:</span>
+          {groups.map((g, i) => (
+            <button
+              key={g.startedAt + i}
+              type="button"
+              role="tab"
+              aria-selected={group === i}
+              onClick={() => setGroup(i)}
+              className={`rounded-md border px-2.5 py-1 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                group === i
+                  ? "border-primary bg-primary text-primary-foreground"
+                  : "border-border text-foreground hover:bg-muted"
+              }`}
+            >
+              Tab {i + 1}
+            </button>
+          ))}
+        </div>
+      )}
     <div className="relative min-h-[400px]">
       {/* Always mounted so containerRef exists when the player attaches. */}
       <div ref={containerRef} className="rrweb-replay-container flex justify-center" />
@@ -153,6 +179,7 @@ export function SessionReplayPlayer({ sessionId }: Props) {
           )}
         </div>
       )}
+    </div>
     </div>
   );
 }

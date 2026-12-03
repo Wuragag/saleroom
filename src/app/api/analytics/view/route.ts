@@ -1,8 +1,9 @@
 import { prisma } from "@/lib/prisma";
 import { NextResponse } from "next/server";
 import { rateLimit, getClientIp } from "@/lib/rate-limit";
-import { withErrorHandler } from "@/lib/api-error";
+import { withErrorHandler, safeJson } from "@/lib/api-error";
 import { isBotUserAgent } from "@/lib/bot-detect";
+import { isInternalViewer } from "@/lib/internal-viewer";
 
 const limiter = rateLimit({ limit: 20, window: "60s" });
 
@@ -19,7 +20,8 @@ export const POST = withErrorHandler(async (req: Request) => {
     return NextResponse.json({ error: "Too many requests" }, { status: 429 });
   }
 
-  const { pageId } = await req.json();
+  const body = await safeJson<{ pageId?: unknown }>(req);
+  const pageId = typeof body?.pageId === "string" ? body.pageId : null;
   if (!pageId) {
     return NextResponse.json(
       { error: "pageId required" },
@@ -30,10 +32,14 @@ export const POST = withErrorHandler(async (req: Request) => {
   // Only published pages accumulate analytics
   const page = await prisma.page.findUnique({
     where: { id: pageId },
-    select: { published: true },
+    select: { published: true, userId: true, teamId: true },
   });
   if (!page?.published) {
     return NextResponse.json({ error: "Page not found" }, { status: 404 });
+  }
+  // The seller/team viewing their own live page is not a view.
+  if (await isInternalViewer(page)) {
+    return NextResponse.json({ skipped: true, reason: "internal" });
   }
 
   const view = await prisma.pageView.create({ data: { pageId } });

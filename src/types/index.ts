@@ -122,7 +122,10 @@ export interface BuyerSessionSummary {
 export interface BuyerVisitorRow {
   visitorId: string;
   visitorHash: string; // first 8 chars of hash
+  /** Sessions in the selected range */
   sessions: number;
+  /** All-time session count */
+  totalSessions?: number;
   firstSeenAt: string;
   lastSeenAt: string;
   totalDurationSeconds: number;
@@ -135,6 +138,13 @@ export interface BuyerVisitorRow {
   contactEmail?: string | null;
   sections: SectionEngagement[];
   sessionsList: BuyerSessionSummary[];
+}
+
+export interface BuyerAnalyticsSummary {
+  totalVisitors: number;
+  uniqueReturning: number;
+  highIntentCount: number;
+  avgScore: number;
 }
 
 export interface PageContactRow {

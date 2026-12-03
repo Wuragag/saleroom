@@ -109,7 +109,15 @@ export const PATCH = withErrorHandler(async (
           SET "duration" = GREATEST("BuyerTabView"."duration", EXCLUDED."duration"),
               "viewCount" = GREATEST("BuyerTabView"."viewCount", EXCLUDED."viewCount"),
               "tabName" = EXCLUDED."tabName",
-              "lastViewedAt" = EXCLUDED."lastViewedAt"
+              -- The client re-sends every tab on every heartbeat; only a tab
+              -- that actually gained time/views was viewed "now". Bumping all
+              -- of them made the timeline show every tab as just-viewed.
+              "lastViewedAt" = CASE
+                WHEN EXCLUDED."duration" > "BuyerTabView"."duration"
+                  OR EXCLUDED."viewCount" > "BuyerTabView"."viewCount"
+                THEN EXCLUDED."lastViewedAt"
+                ELSE "BuyerTabView"."lastViewedAt"
+              END
         `;
       }
 

@@ -107,10 +107,23 @@ export default async function PublishedPage({
   // Read existing ref cookie (set by /api/ref on a prior visit). Fall back to
   // the legacy `sr_` cookie name (pre-Dealbeam rebrand) so in-flight refs survive.
   const cookieStore = await cookies();
-  const refToken: string | null =
+  const cookieRef: string | null =
     cookieStore.get(`db_ref_${page.id}`)?.value ??
     cookieStore.get(`sr_ref_${page.id}`)?.value ??
     null;
+  // The cookie is only a pointer — validate it against this page's contacts.
+  // Presence alone used to satisfy the email gate (any value skipped it) and
+  // a stale token (contact deleted) kept attributing visits to nobody.
+  const refToken: string | null = cookieRef
+    ? (
+        await prisma.pageContact.findUnique({
+          where: { refToken: cookieRef },
+          select: { pageId: true },
+        })
+      )?.pageId === page.id
+      ? cookieRef
+      : null
+    : null;
 
   // ── Email gate ──
   if (page.requireEmail && !refToken) {

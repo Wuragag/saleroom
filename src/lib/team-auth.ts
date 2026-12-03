@@ -19,6 +19,9 @@ export function accessiblePageWhere(
         OR: [
           { teamId, visibility: "TEAM" },
           { userId, visibility: "PRIVATE" },
+          // The user's own teamless pages (created before joining, or whose
+          // team link was cleared) — checkPageAccessFor already allows these.
+          { userId, teamId: null },
         ],
       }
     : { userId };

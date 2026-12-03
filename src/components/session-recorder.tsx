@@ -31,19 +31,29 @@ const CHECKOUT_INTERVAL_MS = 5 * 60_000;
 
 interface Props {
   sessionId: string;
-  /** Chunk index to start at — nonzero when appending to a resumed session. */
-  startChunkIndex?: number;
 }
 
-export function SessionRecorder({ sessionId, startChunkIndex = 0 }: Props) {
+function newStreamId(): string {
+  try {
+    return crypto.randomUUID().replace(/-/g, "").slice(0, 24);
+  } catch {
+    return Math.random().toString(36).slice(2, 14) + Date.now().toString(36);
+  }
+}
+
+export function SessionRecorder({ sessionId }: Props) {
   const bufferRef = useRef<eventWithTime[]>([]);
-  const chunkIndexRef = useRef(startChunkIndex);
+  const chunkIndexRef = useRef(0);
 
   useEffect(() => {
     if (!sessionId) return;
-    chunkIndexRef.current = startChunkIndex;
+    // Every mount (page load) records its own stream starting at chunk 0, so a
+    // session resumed in another tab can never overwrite this tab's chunks.
+    chunkIndexRef.current = 0;
+    bufferRef.current = [];
+    const streamId = newStreamId();
 
-    const url = `${RECORDING_API}/${sessionId}/recording`;
+    const url = `${RECORDING_API}/${sessionId}/recording?s=${streamId}`;
     let stopped = false;
     let sending = false;
     let firstFlushTimer: ReturnType<typeof setTimeout> | undefined;
@@ -67,33 +77,42 @@ export function SessionRecorder({ sessionId, startChunkIndex = 0 }: Props) {
 
     // Awaitable flush (interval + backgrounding). Sends the current buffer,
     // and only drops events from the buffer once the server has accepted them.
+    // If flushFinal (pagehide) runs while this request is in flight it takes
+    // the whole buffer and this chunk index itself, swapping in a fresh
+    // buffer. The in-flight flush must then neither trim the new buffer (it
+    // would delete events recorded after a bfcache restore) nor advance the
+    // index a second time — hence the identity checks below.
     const flush = async () => {
       if (stopped || sending) return;
-      const batch = bufferRef.current.slice();
+      const buffer = bufferRef.current;
+      const batch = buffer.slice();
       if (batch.length === 0) return;
       const chunkIndex = chunkIndexRef.current;
+      const settle = (dropSent: boolean) => {
+        if (bufferRef.current !== buffer) return; // flushFinal took over
+        if (dropSent) buffer.splice(0, batch.length);
+        if (chunkIndexRef.current === chunkIndex) chunkIndexRef.current += 1;
+      };
       sending = true;
       try {
-        const res = await fetch(`${url}?c=${chunkIndex}`, {
+        const res = await fetch(`${url}&c=${chunkIndex}`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(batch),
         });
         if (res.ok) {
-          bufferRef.current.splice(0, batch.length); // drop only what we sent
-          chunkIndexRef.current += 1;
+          settle(true); // drop only what we sent
           const data = await res.json().catch(() => ({}));
           if (data?.capped) stopRecording(); // per-session length cap reached
         } else if (res.status === 404) {
           // Recording turned off or session gone — stop capturing and discard.
-          bufferRef.current.length = 0;
+          bufferRef.current = [];
           stopRecording();
         } else if (res.status === 429 || res.status >= 500) {
           // Transient — keep the buffer, don't advance the index, retry next tick.
         } else {
           // Other 4xx (413 too large, 400 malformed): non-retriable, drop it.
-          bufferRef.current.splice(0, batch.length);
-          chunkIndexRef.current += 1;
+          settle(true);
         }
       } catch {
         // Network error — keep buffered for the next flush.
@@ -106,11 +125,12 @@ export function SessionRecorder({ sessionId, startChunkIndex = 0 }: Props) {
     // teardown; the response can't be read, so no re-buffering.
     const flushFinal = () => {
       if (stopped) return;
-      const events = bufferRef.current.splice(0);
+      const events = bufferRef.current;
       if (events.length === 0) return;
+      bufferRef.current = []; // fresh buffer: see the note on flush()
       const chunkIndex = chunkIndexRef.current++;
       try {
-        fetch(`${url}?c=${chunkIndex}`, {
+        fetch(`${url}&c=${chunkIndex}`, {
           method: "POST",
           keepalive: true,
           headers: { "Content-Type": "application/json" },
@@ -160,7 +180,7 @@ export function SessionRecorder({ sessionId, startChunkIndex = 0 }: Props) {
       flushFinal(); // send whatever remains before tearing down
       stopRecording();
     };
-  }, [sessionId, startChunkIndex]);
+  }, [sessionId]);
 
   return null;
 }

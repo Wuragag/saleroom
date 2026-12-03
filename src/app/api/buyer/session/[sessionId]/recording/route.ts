@@ -1,16 +1,19 @@
 /**
  * Session replay endpoints — opt-in per page (Page.recordingEnabled).
  *
- * POST /api/buyer/session/[sessionId]/recording?c=<chunkIndex>
+ * POST /api/buyer/session/[sessionId]/recording?s=<streamId>&c=<chunkIndex>
  *   Ingest one rrweb event chunk (public tracking endpoint, mirrors the other
  *   buyer/* write routes: bot-filtered, rate-limited, published+opt-in gated).
- *   The request body IS the events array — chunkIndex rides in the query string
- *   so the raw body can be stored verbatim without a parse/re-serialize cycle.
+ *   The request body is the events array. Each page load records into its own
+ *   stream, so a session resumed in a second tab never overwrites the first
+ *   tab's chunks. The body is parsed and re-serialized before storage so every
+ *   stored chunk is a canonical JSON array (GET relies on that to stitch).
  *
- * GET /api/buyer/session/[sessionId]/recording
- *   Owner/team-authenticated read. Stored chunks are already JSON arrays, so
- *   the response is assembled by concatenating the raw strings — no per-chunk
- *   parse + re-stringify of a potentially large recording.
+ * GET /api/buyer/session/[sessionId]/recording?group=<n>
+ *   Owner/team-authenticated read. Streams are packed into sequential,
+ *   non-overlapping groups (src/lib/replay-streams.ts); one group is one
+ *   playable replay. The response lists every group so the player can offer
+ *   "Tab 1 / Tab 2" when the buyer had the page open twice at once.
  *
  * Chunks are stored in Postgres (SessionRecording.data), not Blob storage —
  * this project's Vercel Blob store is provisioned public-only, and recording
@@ -25,15 +28,18 @@ import { checkPageAccess } from "@/lib/team-auth";
 import { rateLimit, getClientIp } from "@/lib/rate-limit";
 import { withErrorHandler } from "@/lib/api-error";
 import { isBotUserAgent } from "@/lib/bot-detect";
+import { isValidStreamId, planReplayGroups } from "@/lib/replay-streams";
 
 // Rate limit: 20 chunk uploads per minute per IP (client flushes ~every 20s)
 const limiter = rateLimit({ limit: 20, window: "60s", prefix: "recording" });
 
 const MAX_EVENTS_PER_CHUNK = 2000;
 const MAX_PAYLOAD_BYTES = 3 * 1024 * 1024; // 3MB per chunk (Postgres TOAST handles this fine)
-// Hard cap on recording length per session: at a ~20s flush cadence this
-// bounds a single session to ~40 minutes of recorded data.
+// Hard caps per session (all streams together): at a ~20s flush cadence 120
+// chunks is ~40 minutes; the byte cap stops a DOM-heavy page (or a hostile
+// client) from parking hundreds of MB per session.
 const MAX_CHUNKS_PER_SESSION = 120;
+const MAX_BYTES_PER_SESSION = 40 * 1024 * 1024;
 
 export const POST = withErrorHandler(async (
   req: NextRequest,
@@ -57,6 +63,12 @@ export const POST = withErrorHandler(async (
   if (cParam === null || cParam === "" || !Number.isInteger(chunkIndex) || chunkIndex < 0) {
     return NextResponse.json({ error: "chunkIndex required" }, { status: 400 });
   }
+  // Pre-stream clients send no `s`: they keep writing the legacy stream.
+  const sParam = req.nextUrl.searchParams.get("s");
+  const streamId = sParam === null ? "" : sParam;
+  if (streamId !== "" && !isValidStreamId(streamId)) {
+    return NextResponse.json({ error: "invalid stream" }, { status: 400 });
+  }
   // Cap check before reading the body — no point buffering a 3MB chunk to drop it.
   if (chunkIndex >= MAX_CHUNKS_PER_SESSION) {
     return NextResponse.json({ ok: true, capped: true });
@@ -77,6 +89,11 @@ export const POST = withErrorHandler(async (
   if (events.length > MAX_EVENTS_PER_CHUNK) {
     return NextResponse.json({ error: "Too many events in chunk" }, { status: 400 });
   }
+  // Canonical form: GET stitches chunks by stripping the outer brackets, which
+  // is only safe for a compact array with nothing around it (a stray trailing
+  // newline used to corrupt the whole replay).
+  const data = JSON.stringify(events);
+  const byteSize = Buffer.byteLength(data, "utf8");
 
   const session = await prisma.buyerSession.findUnique({
     where: { id: sessionId },
@@ -86,44 +103,52 @@ export const POST = withErrorHandler(async (
     return NextResponse.json({ error: "Recording not available" }, { status: 404 });
   }
 
-  const page = await prisma.page.findUnique({
-    where: { id: session.pageId },
-    select: { published: true, recordingEnabled: true },
-  });
+  const [page, usage] = await Promise.all([
+    prisma.page.findUnique({
+      where: { id: session.pageId },
+      select: { published: true, recordingEnabled: true },
+    }),
+    prisma.sessionRecording.aggregate({
+      where: { sessionId },
+      _count: { _all: true },
+      _sum: { byteSize: true },
+    }),
+  ]);
   if (!page?.published || !page.recordingEnabled) {
     return NextResponse.json({ error: "Recording not available" }, { status: 404 });
   }
+  if (
+    usage._count._all >= MAX_CHUNKS_PER_SESSION ||
+    (usage._sum.byteSize ?? 0) + byteSize > MAX_BYTES_PER_SESSION
+  ) {
+    return NextResponse.json({ ok: true, capped: true });
+  }
 
-  // Store the raw array string verbatim — GET stitches these back together.
-  //
   // Make duplicate chunk writes "larger wins". The client can have an interval
   // flush in flight when pagehide sends a final keepalive for the same index;
   // without this guard, the smaller interval response can arrive last and
   // overwrite the more complete final payload.
+  const key = { sessionId_streamId_chunkIndex: { sessionId, streamId, chunkIndex } };
   const updated = await prisma.sessionRecording.updateMany({
-    where: {
-      sessionId,
-      chunkIndex,
-      eventCount: { lt: events.length },
-    },
-    data: { data: rawBody, eventCount: events.length },
+    where: { sessionId, streamId, chunkIndex, eventCount: { lt: events.length } },
+    data: { data, eventCount: events.length, byteSize },
   });
 
   if (updated.count === 0) {
     try {
       await prisma.sessionRecording.create({
-        data: { sessionId, chunkIndex, data: rawBody, eventCount: events.length },
+        data: { sessionId, streamId, chunkIndex, data, eventCount: events.length, byteSize },
       });
     } catch (err) {
       const existing = await prisma.sessionRecording.findUnique({
-        where: { sessionId_chunkIndex: { sessionId, chunkIndex } },
+        where: key,
         select: { eventCount: true },
       });
       if (!existing) throw err;
       if (existing.eventCount < events.length) {
         await prisma.sessionRecording.update({
-          where: { sessionId_chunkIndex: { sessionId, chunkIndex } },
-          data: { data: rawBody, eventCount: events.length },
+          where: key,
+          data: { data, eventCount: events.length, byteSize },
         });
       }
     }
@@ -133,7 +158,7 @@ export const POST = withErrorHandler(async (
 });
 
 export const GET = withErrorHandler(async (
-  _req: NextRequest,
+  req: NextRequest,
   { params }: { params: Promise<{ sessionId: string }> }
 ) => {
   const { sessionId } = await params;
@@ -152,25 +177,64 @@ export const GET = withErrorHandler(async (
     return NextResponse.json({ error: access.reason }, { status });
   }
 
-  const chunks = await prisma.sessionRecording.findMany({
+  // Plan groups from chunk metadata only — no recording data loaded yet.
+  const spans = await prisma.sessionRecording.groupBy({
+    by: ["streamId"],
     where: { sessionId },
-    orderBy: { chunkIndex: "asc" },
-    select: { data: true, eventCount: true },
+    _min: { createdAt: true },
+    _max: { createdAt: true },
+    _sum: { eventCount: true },
   });
+  const groups = planReplayGroups(
+    spans.map((s) => ({
+      streamId: s.streamId,
+      firstAt: s._min.createdAt ?? new Date(0),
+      lastAt: s._max.createdAt ?? new Date(0),
+      eventCount: s._sum.eventCount ?? 0,
+    }))
+  );
 
-  // Each chunk.data is a compact JSON array string ("[...]"). Stitch them into
-  // one array by dropping the outer brackets and joining — no parse/re-stringify.
+  const requested = Number.parseInt(req.nextUrl.searchParams.get("group") ?? "0", 10);
+  const groupIndex = Number.isInteger(requested) && requested >= 0 && requested < groups.length
+    ? requested
+    : 0;
+  const group = groups[groupIndex];
+
+  const chunks = group
+    ? await prisma.sessionRecording.findMany({
+        where: { sessionId, streamId: { in: group.streamIds } },
+        select: { streamId: true, chunkIndex: true, data: true, eventCount: true },
+      })
+    : [];
+  // Streams in group order, chunks in index order within each stream.
+  const streamOrder = new Map(group?.streamIds.map((id, i) => [id, i]) ?? []);
+  chunks.sort(
+    (a, b) =>
+      (streamOrder.get(a.streamId) ?? 0) - (streamOrder.get(b.streamId) ?? 0) ||
+      a.chunkIndex - b.chunkIndex
+  );
+
+  // Each chunk.data is a canonical JSON array string ("[...]"). Stitch them
+  // into one array by dropping the outer brackets — no parse/re-stringify.
   const inner = chunks
-    .map((c) => c.data)
-    .filter((d) => d.length > 2) // skip "[]" and empties
+    .map((c) => c.data.trim()) // legacy rows were stored verbatim
+    .filter((d) => d.length > 2 && d.startsWith("[") && d.endsWith("]"))
     .map((d) => d.slice(1, -1))
     .join(",");
   const eventCount = chunks.reduce((n, c) => n + c.eventCount, 0);
+  const groupsMeta = groups.map((g) => ({
+    startedAt: g.startedAt.toISOString(),
+    endedAt: g.endedAt.toISOString(),
+    eventCount: g.eventCount,
+  }));
 
-  return new NextResponse(`{"events":[${inner}],"eventCount":${eventCount}}`, {
-    headers: {
-      "content-type": "application/json",
-      "cache-control": "no-store",
-    },
-  });
+  return new NextResponse(
+    `{"events":[${inner}],"eventCount":${eventCount},"group":${groupIndex},"groups":${JSON.stringify(groupsMeta)}}`,
+    {
+      headers: {
+        "content-type": "application/json",
+        "cache-control": "no-store",
+      },
+    }
+  );
 });

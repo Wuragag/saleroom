@@ -9,9 +9,9 @@
  *  - Start / resume a buyer session (POST /api/buyer/session)
  *  - Track tab views via the `sr:tab_view` custom DOM event
  *  - Track scroll depth (25 / 50 / 75 / 100%)
- *  - Track CTA clicks (buttons + links containing "cta" data-attr or containing "Book" / "Demo" / "Start" text)
- *  - Batch-flush events every 10s + on visibilitychange (hidden)
- *  - Send heartbeat PATCH every 30s + on visibilitychange (hidden)
+ *  - Track CTA clicks (seller-authored CTA button / banner blocks, [data-cta]),
+ *    outbound link clicks and file downloads
+ *  - Flush events + send the heartbeat PATCH every 60s and on tab-hide/pagehide
  */
 
 import { useEffect, useRef, useState } from "react";
@@ -38,6 +38,10 @@ const SESSION_API = "/api/buyer/session";
 const EVENTS_API  = "/api/buyer/events";
 
 const HEARTBEAT_INTERVAL_MS = 60_000;
+
+/** Seller-authored calls to action (see pub-nodes.ts ctaButton / banner). */
+const CTA_SELECTOR = '[data-type="cta-button"] a, [data-type="banner"] a, [data-cta]';
+const FILE_HREF = /\.(pdf|docx?|xlsx?|pptx?|key|numbers|pages|zip|csv)(\?|#|$)/i;
 
 const VISITOR_ID_KEY = "db_visitor_id";
 // Legacy key (pre-Dealbeam rebrand) — migrate so returning visitors keep identity.
@@ -108,9 +112,9 @@ export function BuyerAnalyticsTracker({ pageId, initialTabId, initialTabName, re
   // Mirrors sessionIdRef as state purely to trigger mounting SessionRecorder
   // once a session id is available (recording is opt-in, most pages never need this)
   const [recorderSessionId, setRecorderSessionId] = useState<string | null>(null);
-  // On a resumed session, start recording chunks after the existing ones so
-  // the earlier visit's replay is appended to, not overwritten.
-  const [recorderChunkStart, setRecorderChunkStart] = useState(0);
+  // The server declined to track this browser because it belongs to the
+  // page's own seller/team — tell them, so "why is my view missing?" answers itself.
+  const [internalViewer, setInternalViewer] = useState(false);
   // Visible-time only — hidden/background time doesn't count as engagement
   const visibleTimeRef = useRef<VisibleTimeTracker | null>(null);
   // Seconds already accumulated by a resumed session (seeded from the server)
@@ -268,11 +272,12 @@ export function BuyerAnalyticsTracker({ pageId, initialTabId, initialTabName, re
         if (!res.ok || aborted) return;
         const data = await res.json();
         if (aborted) return;
-        sessionIdRef.current = data.sessionId;
-        if (recordingEnabled) {
-          setRecorderChunkStart(Number(data.recordingChunkCount) || 0);
-          setRecorderSessionId(data.sessionId);
+        if (data.skipped) {
+          if (data.reason === "internal") setInternalViewer(true);
+          return;
         }
+        sessionIdRef.current = data.sessionId;
+        if (recordingEnabled) setRecorderSessionId(data.sessionId);
 
         const h = helpersRef.current;
 
@@ -354,40 +359,43 @@ export function BuyerAnalyticsTracker({ pageId, initialTabId, initialTabName, re
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // CTA click tracker
+  // CTA / link / download click tracker
   useEffect(() => {
-    const CTA_KEYWORDS = /\b(book|demo|start|get started|contact|buy|purchase|sign up|try)\b/i;
-
     function onDocClick(e: MouseEvent) {
-      const target = (e.target as HTMLElement).closest("a, button");
+      if (!(e.target instanceof Element)) return;
+      const target = e.target.closest("a, button");
       if (!target) return;
-      const text = target.textContent ?? "";
-      const isCta =
-        target.hasAttribute("data-cta") ||
-        CTA_KEYWORDS.test(text) ||
-        target.closest("[data-cta]") !== null;
+      // Tab navigation is tracked via sr:tab_view — a tab called "Contact" or
+      // "Start here" is not a call to action.
+      if (target.closest('[role="tab"]')) return;
 
       const h = helpersRef.current;
-      if (isCta) {
+      const tabId = activeTabRef.current?.id ?? null;
+      const label = (target.textContent ?? "").trim();
+      const rawHref = target instanceof HTMLAnchorElement ? target.href : "";
+
+      // A CTA is what the seller authored as one (CTA button / banner link
+      // blocks, or an explicit data-cta) — never inferred from wording, which
+      // missed every non-English or non-salesy label and flagged random
+      // buttons.
+      if (target.closest(CTA_SELECTOR)) {
         ctaClickedRef.current = true;
-        h.queueEvent("CTA_CLICK", { text: text.trim().slice(0, 80) });
-      } else if (target.tagName === "A") {
-        const rawHref = (target as HTMLAnchorElement).href ?? "";
-        const isFile = /\.(pdf|docx?|xlsx?|pptx?|zip|csv)(\?|$)/i.test(rawHref);
-        // Strip query/fragment — they can carry tokens, emails, and other PII
-        let href = rawHref;
-        try {
-          const u = new URL(rawHref);
-          u.search = "";
-          u.hash = "";
-          href = u.toString();
-        } catch {}
-        if (isFile) {
-          fileDownloaded.current = true;
-          h.queueEvent("FILE_DOWNLOAD", { href: href.slice(0, 200) });
-        } else {
-          h.queueEvent("LINK_CLICK", { href: href.slice(0, 200), text: text.trim().slice(0, 60) });
-        }
+        h.queueEvent("CTA_CLICK", { label: label.slice(0, 80), href: rawHref || undefined, tabId });
+        return;
+      }
+      if (!(target instanceof HTMLAnchorElement) || !rawHref) return;
+
+      const isFile = target.hasAttribute("download") || FILE_HREF.test(rawHref);
+      if (isFile) {
+        fileDownloaded.current = true;
+        h.queueEvent("FILE_DOWNLOAD", {
+          href: rawHref,
+          fileName: target.getAttribute("download") || undefined,
+          tabId,
+        });
+      } else {
+        // href query/fragment is stripped server-side (PII hygiene)
+        h.queueEvent("LINK_CLICK", { href: rawHref, label: label.slice(0, 60), tabId });
       }
     }
 
@@ -434,8 +442,18 @@ export function BuyerAnalyticsTracker({ pageId, initialTabId, initialTabName, re
     };
   }, []);
 
+  if (internalViewer) {
+    return (
+      <div
+        role="status"
+        className="fixed bottom-4 left-4 z-50 rounded-full bg-foreground/90 px-3 py-1.5 text-xs font-medium text-background shadow-elevation-2"
+      >
+        You&apos;re signed in to this page&apos;s team — your visit isn&apos;t tracked.
+      </div>
+    );
+  }
   if (recordingEnabled && replayAllowed && recorderSessionId) {
-    return <SessionRecorder sessionId={recorderSessionId} startChunkIndex={recorderChunkStart} />;
+    return <SessionRecorder sessionId={recorderSessionId} />;
   }
   return null; // purely behavioral, no UI
 }

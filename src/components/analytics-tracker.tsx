@@ -65,8 +65,10 @@ export function AnalyticsTracker({ pageId }: AnalyticsTrackerProps) {
     };
   }, [viewId]);
 
-  // Fix #5: Track only truly external link clicks
+  // Track only truly external link clicks (skipped for the page's own team:
+  // no viewId means the view endpoint declined to track this browser)
   useEffect(() => {
+    if (!viewId) return;
     const handleClick = (e: MouseEvent) => {
       const target = (e.target as Element).closest("a[href]");
       if (!target) return;
@@ -82,16 +84,18 @@ export function AnalyticsTracker({ pageId }: AnalyticsTrackerProps) {
         u.hash = "";
         meta = u.toString();
       } catch {}
+      // keepalive: an outbound click usually navigates away right after.
       fetch("/api/analytics/event", {
         method: "POST",
+        keepalive: true,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ pageId, type: "link_click", meta }),
-      });
+      }).catch(() => {});
     };
 
     document.addEventListener("click", handleClick);
     return () => document.removeEventListener("click", handleClick);
-  }, [pageId]);
+  }, [pageId, viewId]);
 
   return null;
 }
