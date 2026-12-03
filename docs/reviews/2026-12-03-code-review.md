@@ -197,3 +197,84 @@ exact redirect_uri, single-use codes with replay revocation, rotating hashed
 refresh tokens, constant-time client secrets, rate-limited DCR, DENY framing.
 Middleware gates all app routes; `/admin` also gated in its layout. No weak
 secret fallbacks.
+
+## Authorization check
+
+All 98 `route.ts` handlers and the MCP tools reviewed (no server actions exist).
+Most handlers are correctly scoped through `checkPageAccess` /
+`checkDealAccess`, parent-child ownership checks, or scope-filtered writes.
+
+### High
+
+- [ ] **Z1. Removed team members keep access to the team's data (verified).**
+  `team/members/[id]` DELETE removes only the `TeamMember` row; the rep's pages
+  and deals keep the team's `teamId`. With no team, `getUserTeamId` returns null
+  and every fallback becomes "rows I created/own", ignoring `teamId`:
+  - `accessiblePageWhere` → `{ userId }` (`src/lib/team-auth.ts:24`); same
+    inline in `api/pages/route.ts:47` and `forms/submissions/route.ts:29`.
+  - `accessibleDealWhere` → `{ ownerId }` (`src/lib/deal-auth.ts:16`).
+  - PRIVATE branch of `checkPageAccessFor` is creator-only with no membership
+    check (`team-auth.ts:88`).
+  - `buyer/analytics/[pageId]:52` and `buyer/timeline/[pageId]:47` grant on
+    `page.userId === session.user.id` alone.
+  - `templates` POST looks the page up by `userId` only (`:73`).
+
+  Exploit: an owner removes a rep; with their still-valid session (30-day JWT)
+  or a `dbk_` API key the rep can list every page they created in that team
+  (TEAM pages included, full content), read buyer form submissions, buyer
+  names/emails/engagement, their deals (values, companies), keep
+  edit/publish/share/replay on their PRIVATE pages, and copy content out via
+  templates. MCP `list_pages` / `list_deals` inherit this via the same helpers.
+  Same leak applies to PRIVATE pages when the user later joins another team.
+
+  Fix: no-team fallbacks `{ userId, teamId: null }` / `{ ownerId, teamId: null }`;
+  PRIVATE branch also requires membership when `page.teamId` is set; replace the
+  inline checks in buyer analytics/timeline with `checkPageAccess(id, "view")`;
+  decide what member removal does with the rep's pages/deals (reassign to owner).
+
+### Medium
+
+- [ ] Z2. Admin can impersonate another admin — same as A4 (verified).
+- [ ] Z3. `impersonatedBy` is never read by any route, so impersonated
+  sessions can mint API keys, approve OAuth apps and change the email (A1) —
+  durable access that outlives the impersonation and the admin's demotion. The
+  jwt callback never re-checks the impersonator. See A4 for the fix.
+
+### Low
+
+- [ ] Z4. Public buyer writes (`buyer/session/[sessionId]` PATCH, `buyer/events`,
+  `buyer/session/[sessionId]/recording`) accept any session id, don't re-check
+  `published`, and recording's "larger chunk wins" lets anyone with a session id
+  overwrite a real replay chunk with forged rrweb events. Ids are cuid (not
+  sequential, but not secret). Fix: per-session HMAC write token issued at
+  session start, required on every write.
+- [ ] Z5. Deal↔room linking (`deals/[id]/rooms`, `deals` POST with `pageId`, MCP
+  `create_deal` / `link_page`, `create_page` with `dealId`) never checks
+  `page.teamId === deal.teamId` — only reachable with multiple memberships,
+  which invite-accept mostly prevents (unverified reachability).
+
+### Checked and correctly scoped
+
+Pages, tabs, reorder, contacts, cover/logo, duplicate, lock, share, MAP and
+items (child-in-parent checks); deals, comments, stakeholders, rooms (child in
+deal; owner reassignment limited); companies/contacts/stages (scope-filtered,
+reorder must be an exact permutation); team/brand/invites/members/billing
+(OWNER-gated, same-team); synced blocks (team-scoped, also at render);
+templates GET / from-template; import + AI chat (tab writes filtered by
+`pageId`); recordings GET and `analytics/[pageId]` (`checkPageAccess`); account
+routes (user-scoped); OAuth authorize/token/revoke (client-bound); admin routes
+(`requireAdmin` re-reads DB); Stripe webhook (signature); MCP tools (bound to
+principal, `*For` ACL — except Z1 inherited via list helpers).
+
+---
+
+## Security summary
+
+| Area | Result |
+|---|---|
+| SQL injection | None found; raw SQL all parameterized; Prisma operator injection not exploitable on traced paths |
+| Authentication | 1 High (A1 email-change takeover), 4 Medium, 8 Low |
+| Authorization | 1 High (Z1 removed-member access), 2 Medium (impersonation), 2 Low |
+
+Suggested fix order: Z1, A1, review items 2–3 (gate bypasses), A4/Z3
+(impersonation), A2/A3, then the rest.
