@@ -30,6 +30,7 @@ import type {
   ComposerChatMessage,
   EditTabContext,
 } from "@/types/ai-composer";
+import { withErrorHandler } from "@/lib/api-error";
 
 // Separate serverless function with its own timeout — each request is one
 // (paid) completion: a plan, a single tab build, or an edit turn.
@@ -98,10 +99,10 @@ async function getSyncedBlockWhitelist(teamId: string | null | undefined) {
  * the client still applies results through the live editor for immediate UX.
  * Edit ops are returned to the client and applied through the editor bridge.
  */
-export async function POST(
+export const POST = withErrorHandler(async (
   request: Request,
   { params }: { params: Promise<{ pageId: string }> }
-) {
+) => {
   const session = await auth();
   if (!session?.user?.id) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -182,7 +183,7 @@ export async function POST(
       { status: 502 }
     );
   }
-}
+});
 
 function creditsErrorResponse(err: InsufficientCreditsError) {
   return NextResponse.json(

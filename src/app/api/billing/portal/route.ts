@@ -2,8 +2,9 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getStripe } from "@/lib/stripe";
 import { requireTeamOwner } from "@/lib/team-auth";
+import { withErrorHandler } from "@/lib/api-error";
 
-export async function POST() {
+export const POST = withErrorHandler(async () => {
   const ownerCheck = await requireTeamOwner();
   if (!ownerCheck.authorized) {
     const status = !ownerCheck.session ? 401 : 403;
@@ -52,4 +53,4 @@ export async function POST() {
       { status: 500 }
     );
   }
-}
+});

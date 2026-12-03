@@ -8,14 +8,15 @@ import {
   pageAuthSecret,
   signPageAuthToken,
 } from "@/lib/page-gate";
+import { withErrorHandler } from "@/lib/api-error";
 
 // Strict rate limit for password attempts: 5 per minute per IP
 const limiter = rateLimit({ limit: 5, window: "60s", prefix: "page-password" });
 
-export async function POST(
+export const POST = withErrorHandler(async (
   request: Request,
   { params }: { params: Promise<{ id: string }> }
-) {
+) => {
   const { id } = await params;
   // Rate limit check
   const ip = getClientIp(request);
@@ -100,4 +101,4 @@ export async function POST(
   });
 
   return response;
-}
+});

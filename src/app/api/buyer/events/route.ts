@@ -6,12 +6,15 @@
  *   sessionId: string;
  *   events: Array<{ type: string; metadata?: Record<string, unknown> }>
  * }
+ * Header: x-buyer-token — the session's write token from POST /api/buyer/session.
  */
 
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { rateLimit, getClientIp } from "@/lib/rate-limit";
-import { withErrorHandler } from "@/lib/api-error";
+import { withErrorHandler, safeJson } from "@/lib/api-error";
+import { BUYER_WRITE_TOKEN_HEADER, verifyBuyerWriteToken } from "@/lib/buyer-write-token";
+import { pageAuthSecret } from "@/lib/page-gate";
 
 // Rate limit: 30 event batches per minute per IP
 const limiter = rateLimit({ limit: 30, window: "60s", prefix: "buyer-events" });
@@ -30,6 +33,14 @@ const ALLOWED_TYPES = new Set([
 ]);
 
 const MAX_EVENTS_PER_BATCH = 50;
+// Serialized metadata per event; larger values are dropped to "{}".
+const MAX_METADATA_BYTES = 2048;
+
+function serializeMetadata(metadata: unknown): string {
+  if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) return "{}";
+  const json = JSON.stringify(metadata);
+  return Buffer.byteLength(json, "utf8") > MAX_METADATA_BYTES ? "{}" : json;
+}
 
 export const POST = withErrorHandler(async (req: NextRequest) => {
   try {
@@ -40,11 +51,9 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
       return NextResponse.json({ error: "Too many requests" }, { status: 429 });
     }
 
-    const body = await req.json();
-    const { sessionId, events } = body as {
-      sessionId?: string;
-      events?: Array<{ type: string; metadata?: Record<string, unknown> }>;
-    };
+    const body = await safeJson<{ sessionId?: unknown; events?: unknown }>(req);
+    const sessionId = typeof body?.sessionId === "string" ? body.sessionId : "";
+    const events = body?.events;
 
     if (!sessionId || !Array.isArray(events) || events.length === 0) {
       return NextResponse.json({ error: "Missing sessionId or events" }, { status: 400 });
@@ -54,21 +63,41 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
       return NextResponse.json({ error: "Too many events" }, { status: 400 });
     }
 
+    // Only the client that started the session holds its write token.
+    if (!verifyBuyerWriteToken(sessionId, req.headers.get(BUYER_WRITE_TOKEN_HEADER), pageAuthSecret())) {
+      return NextResponse.json({ error: "Session not found" }, { status: 404 });
+    }
+
     // Filter and sanitize events
-    const validEvents = events
-      .filter((e) => ALLOWED_TYPES.has(e.type))
+    const validEvents = (events as unknown[])
+      .filter(
+        (e): e is { type: string; metadata?: unknown } =>
+          Boolean(e) && typeof e === "object" && ALLOWED_TYPES.has((e as { type?: unknown }).type as string)
+      )
       .map((e) => ({
         sessionId,
         type: e.type,
-        metadata: JSON.stringify(e.metadata ?? {}),
+        metadata: serializeMetadata(e.metadata),
       }));
 
     if (validEvents.length === 0) {
       return NextResponse.json({ inserted: 0 });
     }
 
+    // Only published pages accumulate analytics.
+    const session = await prisma.buyerSession.findUnique({
+      where: { id: sessionId },
+      select: { pageId: true },
+    });
+    const page = session
+      ? await prisma.page.findUnique({ where: { id: session.pageId }, select: { published: true } })
+      : null;
+    if (!page?.published) {
+      return NextResponse.json({ error: "Session not found" }, { status: 404 });
+    }
+
     try {
-      // FK constraint on sessionId validates the session exists — no separate lookup needed
+      // The session was checked above; a concurrent delete surfaces as an FK error.
       await prisma.buyerEvent.createMany({ data: validEvents });
       return NextResponse.json({ inserted: validEvents.length });
     } catch {

@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { rateLimit, getClientIp } from "@/lib/rate-limit";
 import { getStripe } from "@/lib/stripe";
 import { issueEmailVerification } from "@/lib/email-verification";
+import { withErrorHandler } from "@/lib/api-error";
 
 const limiter = rateLimit({ limit: 3, window: "60s", prefix: "signup" });
 
@@ -17,7 +18,7 @@ function tryGetStripe() {
   }
 }
 
-export async function POST(request: Request) {
+export const POST = withErrorHandler(async (request: Request) => {
   // Rate limit: 3 signups per minute per IP
   const ip = getClientIp(request);
   const { success } = await limiter.limit(ip);
@@ -157,4 +158,4 @@ export async function POST(request: Request) {
       { status: 500 }
     );
   }
-}
+});

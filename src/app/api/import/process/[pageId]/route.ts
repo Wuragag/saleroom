@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { rateLimit, getClientIp } from "@/lib/rate-limit";
 import { processImportedPage } from "@/lib/import-processor";
+import { withErrorHandler } from "@/lib/api-error";
 
 // This is a SEPARATE serverless function with its own timeout.
 // On Vercel Hobby: 60s, Pro: up to 300s.
@@ -16,10 +17,10 @@ const processLimiter = rateLimit({ limit: 10, window: "60s", prefix: "import-pro
  *
  * Reads extracted text from DB, sends to Claude, saves result.
  */
-export async function POST(
+export const POST = withErrorHandler(async (
   request: Request,
   { params }: { params: Promise<{ pageId: string }> }
-) {
+) => {
   const session = await auth();
   if (!session?.user?.id) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -45,4 +46,4 @@ export async function POST(
     return NextResponse.json(result, { status: 403 });
   }
   return NextResponse.json(result);
-}
+});
