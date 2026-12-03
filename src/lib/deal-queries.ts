@@ -375,7 +375,7 @@ export async function getDealDetail(
     },
     committee,
     aiSummary:
-      deal.aiSummary && deal.aiSummaryAt
+      deal.aiSummary && deal.aiSummaryAt && deal.aiSummaryRoomIds.every((id) => viewableSet.has(id))
         ? { text: deal.aiSummary, generatedAt: deal.aiSummaryAt.toISOString() }
         : null,
     createdAt: deal.createdAt.toISOString(),

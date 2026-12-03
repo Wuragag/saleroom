@@ -11,7 +11,7 @@ import {
   DEAL_SUMMARY_SYSTEM,
   dealSummaryPrompt,
 } from "@/lib/deal-summary";
-import { AI_CREDIT_COSTS, chargeCredits, InsufficientCreditsError } from "@/lib/ai-credits";
+import { AI_CREDIT_COSTS, chargeCredits, InsufficientCreditsError, refundCredits } from "@/lib/ai-credits";
 import { callClaudeWithRetries } from "@/lib/ai-page-generation";
 import { rateLimit, getClientIp } from "@/lib/rate-limit";
 
@@ -86,6 +86,7 @@ export const POST = withErrorHandler(async (
       });
     } catch (err) {
       console.error("[deal summary]", err);
+      await refundCredits(deal.teamId, viewerId, AI_CREDIT_COSTS.dealSummary).catch(() => {});
       return NextResponse.json(
         { error: "The AI summary isn't available right now. Try again in a minute." },
         { status: 502 }
@@ -93,13 +94,19 @@ export const POST = withErrorHandler(async (
     }
     const text = cleanSummaryText(raw);
     if (!text) {
+      await refundCredits(deal.teamId, viewerId, AI_CREDIT_COSTS.dealSummary).catch(() => {});
       return NextResponse.json({ error: "The summary came back empty. Try again." }, { status: 502 });
     }
 
     const generatedAt = new Date();
     await prisma.deal.update({
       where: { id },
-      data: { aiSummary: text, aiSummaryAt: generatedAt, aiSummaryStartedAt: null },
+      data: {
+        aiSummary: text,
+        aiSummaryAt: generatedAt,
+        aiSummaryStartedAt: null,
+        aiSummaryRoomIds: rooms.map((r) => r.id),
+      },
     });
     return NextResponse.json({ text, generatedAt: generatedAt.toISOString() });
   } finally {

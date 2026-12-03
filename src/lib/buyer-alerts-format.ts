@@ -12,14 +12,19 @@ export type BuyerAlert =
       kind: "view";
       pageTitle: string;
       who: string;
+      /** Shown under the headline when `who` is a name */
+      contactEmail?: string | null;
       visitNumber: number;
       signals: string[];
+      /** The visit also carried the visitor's first CTA click (its intent alert was folded in) */
+      includesIntent?: boolean;
       analyticsUrl: string;
     }
   | {
       kind: "intent";
       pageTitle: string;
       who: string;
+      contactEmail?: string | null;
       /** e.g. Clicked “Book a call” */
       action: string;
       analyticsUrl: string;
@@ -48,6 +53,22 @@ export function slackToggleFor(kind: BuyerAlertKind): "notifyViews" | "notifyInt
   return "notifySignals";
 }
 
+/** Whether a Slack integration's toggles let this alert through. A view
+ * alert that folded in a first CTA click also passes on the intent toggle —
+ * otherwise "high-intent actions only" would silently lose that click. */
+export function slackAllows(
+  alert: BuyerAlert,
+  toggles: { notifyViews: boolean; notifyIntent: boolean; notifySignals: boolean }
+): boolean {
+  if (alert.kind === "view" && alert.includesIntent && toggles.notifyIntent) return true;
+  return toggles[slackToggleFor(alert.kind)];
+}
+
+/** Engaged-view alerts are routine; everything else is a one-shot key moment. */
+export function isKeyAlert(alert: BuyerAlert): boolean {
+  return alert.kind !== "view" || !!alert.includesIntent;
+}
+
 function visitLabel(n: number): string {
   return n <= 1 ? "first visit" : `visit #${n}`;
 }
@@ -68,11 +89,15 @@ export function alertHeadline(alert: BuyerAlert): string {
 
 /** Supporting lines under the headline (plain text). */
 export function alertDetails(alert: BuyerAlert): string[] {
+  const email =
+    (alert.kind === "view" || alert.kind === "intent") && alert.contactEmail && alert.contactEmail !== alert.who
+      ? [alert.contactEmail]
+      : [];
   switch (alert.kind) {
     case "view":
-      return alert.signals;
+      return [...email, ...alert.signals];
     case "intent":
-      return ["This is the strongest buying signal — a good moment to follow up."];
+      return [...email, "This is the strongest buying signal — a good moment to follow up."];
     case "forwarded":
       return [
         "Their personal link was opened in a browser that hasn't seen this page before. If it's a colleague, there's a new stakeholder in the deal.",

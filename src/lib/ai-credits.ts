@@ -162,3 +162,27 @@ export async function chargeCredits(
     }
   });
 }
+
+/**
+ * Give back credits charged for a call that produced nothing (provider error,
+ * empty completion). Only within the same period — a refund never touches a
+ * month that has already rolled over — and never below zero.
+ */
+export async function refundCredits(
+  teamId: string | null,
+  userId: string,
+  amount: number
+): Promise<void> {
+  const { aiCreditsPerMonth } = await resolveLimits(teamId);
+  if (aiCreditsPerMonth === -1) return;
+
+  await withResourceLock(creditsLockKey(teamId, userId), async (tx) => {
+    const where = creditsWhere(teamId, userId);
+    const row = await tx.teamAiCredits.findUnique({ where });
+    if (!row || !isSamePeriod(row.periodStart, new Date())) return;
+    await tx.teamAiCredits.update({
+      where,
+      data: { creditsUsed: Math.max(0, row.creditsUsed - amount) },
+    });
+  });
+}

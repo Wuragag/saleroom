@@ -208,8 +208,9 @@ export async function sendBuyerAlertEmail(email: string, alert: BuyerAlert): Pro
         ${ALERT_CTA[alert.kind]}
       </a>
       <p style="font-size:12px;color:#a1a1aa;margin:24px 0 0;line-height:1.5;">
-        You&apos;re receiving this because view notifications are enabled for this
-        page. Turn them off in the page&apos;s share settings.
+        You&apos;re receiving this because buyer alerts (&ldquo;Email me when
+        someone views this page&rdquo;) are on for this page. Turn them off in
+        the page&apos;s share settings.
       </p>
     </div>
   </body>

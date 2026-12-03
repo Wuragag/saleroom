@@ -4,7 +4,9 @@ import {
   alertDetails,
   escapeSlack,
   formatSlackAlert,
+  isKeyAlert,
   isSlackWebhookUrl,
+  slackAllows,
   maskWebhookUrl,
   slackToggleFor,
   type BuyerAlert,
@@ -95,5 +97,29 @@ describe("alert vocabulary", () => {
   it("omits the context block when there are no details", () => {
     const p = formatSlackAlert({ ...view, signals: [] });
     expect(p.blocks).toHaveLength(2);
+  });
+});
+
+describe("slackAllows / isKeyAlert", () => {
+  const base = { pageTitle: "Q3", who: "Maya", analyticsUrl: "" };
+  const view: BuyerAlert = { kind: "view", ...base, visitNumber: 1, signals: [] };
+  const viewWithCta: BuyerAlert = { ...view, includesIntent: true } as BuyerAlert;
+  const intentOnly = { notifyViews: false, notifyIntent: true, notifySignals: false };
+
+  it("lets a view alert that folded in a first CTA through on the intent toggle", () => {
+    expect(slackAllows(view, intentOnly)).toBe(false);
+    expect(slackAllows(viewWithCta, intentOnly)).toBe(true);
+    expect(slackAllows(viewWithCta, { notifyViews: false, notifyIntent: false, notifySignals: true })).toBe(false);
+  });
+
+  it("treats everything but a plain view as a key alert", () => {
+    expect(isKeyAlert(view)).toBe(false);
+    expect(isKeyAlert(viewWithCta)).toBe(true);
+    expect(isKeyAlert({ kind: "forwarded", ...base })).toBe(true);
+  });
+
+  it("shows the contact email under a named visitor", () => {
+    expect(alertDetails({ ...view, contactEmail: "maya@acme.com" } as BuyerAlert)).toEqual(["maya@acme.com"]);
+    expect(alertDetails({ ...view, who: "maya@acme.com", contactEmail: "maya@acme.com" } as BuyerAlert)).toEqual([]);
   });
 });

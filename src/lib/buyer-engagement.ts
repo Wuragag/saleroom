@@ -174,6 +174,8 @@ export async function refreshSessionEngagement(
       kind: "view",
       pageTitle: page.title,
       who,
+      contactEmail: session.visitor.contact?.email ?? null,
+      includesIntent: sendCta,
       visitNumber: Math.max(1, session.visitor.totalSessions),
       signals,
       analyticsUrl,
@@ -183,6 +185,7 @@ export async function refreshSessionEngagement(
       kind: "intent",
       pageTitle: page.title,
       who,
+      contactEmail: session.visitor.contact?.email ?? null,
       action: ctaAction,
       analyticsUrl,
     });

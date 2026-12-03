@@ -14,11 +14,24 @@ import { after } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { rateLimit } from "@/lib/rate-limit";
 import { sendBuyerAlertEmail } from "@/lib/email";
-import { formatSlackAlert, isSlackWebhookUrl, slackToggleFor, type BuyerAlert, type SlackPayload } from "@/lib/buyer-alerts-format";
+import { getUserTeamId } from "@/lib/team-auth";
+import {
+  formatSlackAlert,
+  isKeyAlert,
+  isSlackWebhookUrl,
+  slackAllows,
+  type BuyerAlert,
+  type SlackPayload,
+} from "@/lib/buyer-alerts-format";
 
-// Max 5 alert emails per hour per page, 30 Slack messages per hour per page.
-const emailLimiter = rateLimit({ limit: 5, window: "1h", prefix: "notify" });
-const slackLimiter = rateLimit({ limit: 30, window: "1h", prefix: "notify-slack" });
+// Per page per hour. Routine engaged-view alerts and one-shot key moments
+// (first CTA, forwarded link, new stakeholder) have separate budgets: a busy
+// room's view emails must never use up the budget a key alert needs — its
+// claim is already spent, so a throttled key alert would be lost for good.
+const emailViewLimiter = rateLimit({ limit: 5, window: "1h", prefix: "notify" });
+const emailKeyLimiter = rateLimit({ limit: 30, window: "1h", prefix: "notify-key" });
+const slackViewLimiter = rateLimit({ limit: 30, window: "1h", prefix: "notify-slack" });
+const slackKeyLimiter = rateLimit({ limit: 60, window: "1h", prefix: "notify-slack-key" });
 
 const SLACK_TIMEOUT_MS = 5_000;
 
@@ -39,11 +52,24 @@ export async function postSlackWebhook(url: string, payload: SlackPayload): Prom
   }
 }
 
-/** The Slack integration that receives a page's alerts (team, else owner). */
-export async function slackIntegrationForPage(page: { teamId: string | null; userId: string }) {
-  return prisma.slackIntegration.findUnique({
-    where: page.teamId ? { teamId: page.teamId } : { userId: page.userId },
-  });
+/**
+ * The Slack integration that receives a page's alerts — the same scope the
+ * Settings screen edits (slack-scope.ts): a team page goes to the team's
+ * channel; a page of a teamless user to their own. PRIVATE pages are
+ * creator-only, so they never reach a shared team channel, and a teamless
+ * page of someone who has since joined a team has no channel at all.
+ */
+export async function slackIntegrationForPage(page: {
+  teamId: string | null;
+  userId: string;
+  visibility: string;
+}) {
+  if (page.teamId) {
+    if (page.visibility === "PRIVATE") return null;
+    return prisma.slackIntegration.findUnique({ where: { teamId: page.teamId } });
+  }
+  if (await getUserTeamId(page.userId)) return null;
+  return prisma.slackIntegration.findUnique({ where: { userId: page.userId } });
 }
 
 async function dispatch(pageId: string, alert: BuyerAlert): Promise<void> {
@@ -53,27 +79,29 @@ async function dispatch(pageId: string, alert: BuyerAlert): Promise<void> {
       notifyOnView: true,
       teamId: true,
       userId: true,
+      visibility: true,
       user: { select: { email: true } },
     },
   });
   if (!page) return;
 
+  const key = isKeyAlert(alert);
   const jobs: Promise<unknown>[] = [];
   if (page.notifyOnView && page.user.email) {
     const email = page.user.email;
     jobs.push(
       (async () => {
-        const { success } = await emailLimiter.limit(pageId);
+        const { success } = await (key ? emailKeyLimiter : emailViewLimiter).limit(pageId);
         if (success) await sendBuyerAlertEmail(email, alert);
       })()
     );
   }
 
   const slack = await slackIntegrationForPage(page);
-  if (slack && slack[slackToggleFor(alert.kind)]) {
+  if (slack && slackAllows(alert, slack)) {
     jobs.push(
       (async () => {
-        const { success } = await slackLimiter.limit(pageId);
+        const { success } = await (key ? slackKeyLimiter : slackViewLimiter).limit(pageId);
         if (success) await postSlackWebhook(slack.webhookUrl, formatSlackAlert(alert));
       })()
     );

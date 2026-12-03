@@ -103,5 +103,8 @@ export const DELETE = withErrorHandler(async () => {
     return NextResponse.json({ error: "Only a team owner can change Slack alerts" }, { status: 403 });
   }
   await prisma.slackIntegration.deleteMany({ where: slackWhere(scope) });
+  // A personal webhook left over from before the user joined a team is
+  // never used (team members' alerts follow the team) — clear it too.
+  if (scope.teamId) await prisma.slackIntegration.deleteMany({ where: { userId: scope.userId } });
   return NextResponse.json(await snapshot(scope));
 });

@@ -63,24 +63,21 @@ export const POST = withErrorHandler(async (
       { email, name }
     );
 
-    // Upsert the contact. A row created here is someone the seller never
-    // added — a newly discovered stakeholder (source GATE).
-    const existing = await prisma.pageContact.findUnique({
-      where: { pageId_email: { pageId, email } },
-      select: { id: true },
+    // Create-or-find the contact. A row created here is someone the seller
+    // never added — a newly discovered stakeholder (source GATE). Newness is
+    // decided by the insert itself (skipDuplicates on the pageId+email
+    // unique), so a double-submitted form can't record two discoveries or
+    // lose the race with a P2002.
+    const created = await prisma.pageContact.createMany({
+      data: [{ pageId, email, name, source: "GATE", refToken: nanoid(12) }],
+      skipDuplicates: true,
     });
-    const contact = await prisma.pageContact.upsert({
-      where: { pageId_email: { pageId, email } },
-      update: { ...(name ? { name } : {}) },
-      create: {
-        pageId,
-        email,
-        name,
-        source: "GATE",
-        refToken: nanoid(12),
-      },
-    });
-    if (!existing) {
+    const isNew = created.count === 1;
+    const contact =
+      !isNew && name
+        ? await prisma.pageContact.update({ where: { pageId_email: { pageId, email } }, data: { name } })
+        : await prisma.pageContact.findUniqueOrThrow({ where: { pageId_email: { pageId, email } } });
+    if (isNew) {
       // Gated pages are where buyers forward the link to colleagues; the
       // seller's own team opening it isn't a stakeholder.
       const internal = await isInternalViewer(page);

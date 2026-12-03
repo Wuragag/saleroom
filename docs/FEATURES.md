@@ -345,11 +345,15 @@ Deep, identity-aware engagement on published pages:
     sent even when the session's view alert already went out.
   - *Link forwarded* / *New stakeholder* — see buyer signals below.
   Owner **email** when the page's view notifications are on (`Page.notifyOnView`,
-  toggle in the share modal), throttled to 5/hour per page. **Slack** (Settings
-  → Integrations, `SlackIntegration`): an incoming-webhook URL per team (team
-  OWNER edits; teamless users own theirs) with per-kind toggles (engaged visits /
-  high-intent actions / new people), Block Kit message with an "Open analytics"
-  button, "Send test" button, 30/hour per page. Only genuine
+  toggle in the share modal). **Slack** (Settings → Integrations,
+  `SlackIntegration`): an incoming-webhook URL per team (team OWNER edits;
+  teamless users own theirs) with per-kind toggles (engaged visits /
+  high-intent actions / new people; a view alert that carries a first CTA click
+  also passes on the high-intent toggle), Block Kit message with an "Open
+  analytics" button, "Send test" button. **PRIVATE pages never post to the team
+  channel.** Throttles per page per hour: routine view alerts 5 emails / 30
+  Slack; key alerts (first CTA, forwarded, new stakeholder) have their own
+  budget (30 / 60) so a busy room can't swallow them. Only genuine
   `https://hooks.slack.com/services/…` URLs are accepted (no SSRF), the URL is
   shown masked, and all buyer text is mrkdwn-escaped (a buyer named
   `<!channel>` can't ping a channel).
@@ -369,7 +373,10 @@ Deep, identity-aware engagement on published pages:
   escaped renderer in [`src/lib/digest.ts`](../src/lib/digest.ts) (tested),
   queries in [`src/lib/digest-queries.ts`](../src/lib/digest-queries.ts). Opt
   out in Settings → Notifications (`User.digestEmails`); `User.lastDigestAt`
-  claims each send so overlapping cron runs can't double-send. The endpoint
+  claims each send so overlapping cron runs can't double-send; a failed send
+  releases the claim. Least-recently-digested users go first, in concurrent
+  chunks under a time budget, so a run that stops short never starves the same
+  users twice. The endpoint
   requires `Authorization: Bearer $CRON_SECRET` (503 when unset).
 - **Per-tab views** (`BuyerTabView`) — which tabs a buyer spent time on.
 - **Per-section engagement** — expand any visitor row in the buyer panel to see a
@@ -480,7 +487,10 @@ reporting beyond the open-pipeline total, no external logging or integrations.
   ([`src/lib/deal-summary.ts`](../src/lib/deal-summary.ts),
   [`src/lib/deal-activity.ts`](../src/lib/deal-activity.ts)). Buyer text is
   fenced as untrusted data in the prompt. One generation per deal at a time
-  (`Deal.aiSummaryStartedAt` claim), result cached on `Deal.aiSummary`. The
+  (`Deal.aiSummaryStartedAt` claim), result cached on `Deal.aiSummary` with the
+  rooms it covered (`Deal.aiSummaryRoomIds`): the cached brief is shown only to
+  viewers who can open every one of those rooms. The credit is refunded when
+  the model call fails or returns nothing. The
   same facts are exposed to assistants by the MCP tool `get_deal_activity`.
 - **Plan limits** — open-deal cap enforced atomically
   (`assertCanCreateDealTx` + `dealLockKey` in

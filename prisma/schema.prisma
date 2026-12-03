@@ -540,6 +540,10 @@ model Deal {
   aiSummary          String?
   aiSummaryAt        DateTime?
   aiSummaryStartedAt DateTime?
+  // Rooms the brief was built from (the generator's viewable rooms). The
+  // cached text is shown only to viewers who can open every one of them, so
+  // a teammate never reads activity from someone else's PRIVATE room.
+  aiSummaryRoomIds   String[]  @default([])
   createdAt          DateTime          @default(now())
   updatedAt          DateTime          @updatedAt
 
