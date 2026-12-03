@@ -12,18 +12,14 @@ import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
 import { SectionLabel } from "@/components/ui/section-label";
 import { formatRelativeTime } from "@/lib/format-utils";
+import { INTENT_BADGE_VARIANT } from "@/lib/intent-display";
 import type {
   DealDetailData,
   DealStakeholderRow,
   DealStakeholderSuggestion,
-  IntentLabel,
 } from "@/types";
 
-const INTENT_VARIANT: Record<IntentLabel, "success" | "warning" | "neutral"> = {
-  "High Intent": "success",
-  Warm: "warning",
-  Cold: "neutral",
-};
+const INTENT_VARIANT = INTENT_BADGE_VARIANT;
 
 function StakeholderRow({
   stakeholder,

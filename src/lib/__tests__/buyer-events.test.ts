@@ -3,6 +3,7 @@ import {
   buyerEventDetail,
   cleanHref,
   cleanText,
+  contentScrollPercent,
   fileNameFromHref,
   isBuyerEventType,
   sanitizeEventMetadata,
@@ -95,5 +96,23 @@ describe("buyerEventDetail", () => {
   it("returns {} for malformed JSON or unknown types", () => {
     expect(buyerEventDetail("CTA_CLICK", "{not json")).toEqual({});
     expect(buyerEventDetail("WHATEVER", "{}")).toEqual({});
+  });
+});
+
+describe("contentScrollPercent", () => {
+  it("is the share of the panel above the viewport's bottom edge", () => {
+    // panel starts 200px down, 1600px tall, 800px viewport → 600/1600
+    expect(contentScrollPercent(200, 1600, 800)).toBe(38);
+    // scrolled so the panel's bottom is at the viewport bottom
+    expect(contentScrollPercent(-800, 1600, 800)).toBe(100);
+  });
+
+  it("treats a panel that fits on screen as fully read", () => {
+    expect(contentScrollPercent(100, 400, 800)).toBe(100);
+  });
+
+  it("is 0 below the fold or for an empty panel", () => {
+    expect(contentScrollPercent(900, 400, 800)).toBe(0);
+    expect(contentScrollPercent(0, 0, 800)).toBe(0);
   });
 });

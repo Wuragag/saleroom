@@ -170,6 +170,7 @@ export function TiptapEditor({ page, readOnly, lockedByName, isCreator = false, 
     setActiveTabId,
     addTab,
     renameTab,
+    setTabPricing,
     deleteTab,
     reorderTabs,
     saveTabContent,
@@ -661,6 +662,7 @@ export function TiptapEditor({ page, readOnly, lockedByName, isCreator = false, 
         addTab();
       }}
       onRenameTab={renameTab}
+      onSetTabPricing={setTabPricing}
       onDeleteTab={deleteTab}
       onReorderTabs={reorderTabs}
       links={links}

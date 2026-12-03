@@ -11,13 +11,11 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { after } from "next/server";
 import { hashVisitorId } from "@/lib/visitor-hash";
 import { prisma } from "@/lib/prisma";
 import { rateLimit, getClientIp } from "@/lib/rate-limit";
 import { withErrorHandler } from "@/lib/api-error";
 import { isBotUserAgent } from "@/lib/bot-detect";
-import { sendViewNotificationEmail } from "@/lib/email";
 import { isInternalViewer } from "@/lib/internal-viewer";
 
 // 30-minute inactivity window (ms)
@@ -25,9 +23,6 @@ const SESSION_TIMEOUT_MS = 30 * 60 * 1000;
 
 // Rate limit: 20 session creations per minute per IP
 const limiter = rateLimit({ limit: 20, window: "60s" });
-
-// Throttle view-notification emails: max 5 per hour per page
-const notifyLimiter = rateLimit({ limit: 5, window: "1h", prefix: "notify" });
 
 export const POST = withErrorHandler(async (req: NextRequest) => {
   try {
@@ -59,11 +54,8 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
       where: { id: pageId },
       select: {
         published: true,
-        notifyOnView: true,
-        title: true,
         userId: true,
         teamId: true,
-        user: { select: { email: true } },
       },
     });
     if (!page?.published) {
@@ -168,30 +160,10 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
       return { session, visitor, isNew: true };
     });
 
-    // Notify the page owner of a genuinely new session (opt-in, throttled,
-    // sent after the response so visitor latency is unaffected)
-    if (result.isNew && page.notifyOnView && page.user.email) {
-      const ownerEmail = page.user.email;
-      const isReturn = result.session.isReturn;
-      // Derive origin from the incoming request rather than a possibly
-      // unset/misconfigured NEXTAUTH_URL (that fallback previously meant
-      // notification emails could link to http://localhost:3000).
-      const appUrl = req.nextUrl.origin;
-      after(async () => {
-        try {
-          const { success } = await notifyLimiter.limit(pageId);
-          if (!success) return;
-          await sendViewNotificationEmail(
-            ownerEmail,
-            page.title,
-            `${appUrl}/analytics`,
-            isReturn
-          );
-        } catch (err) {
-          console.error("[buyer/session notify]", err);
-        }
-      });
-    }
+    // The "someone is reading your page" alert is sent from the heartbeat
+    // once the visit is real (≥10s visible or a CTA click) — see
+    // src/lib/buyer-engagement.ts. Sending it here, at session start, fired
+    // for every bounce and link-preview tab.
 
     return NextResponse.json({
       sessionId: result.session.id,

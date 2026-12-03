@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { checkPageAccess } from "@/lib/team-auth";
-import { withErrorHandler } from "@/lib/api-error";
+import { withErrorHandler, safeJson } from "@/lib/api-error";
 
 export const PUT = withErrorHandler(async (
   request: Request,
@@ -25,11 +25,32 @@ export const PUT = withErrorHandler(async (
     return NextResponse.json({ error: access.reason }, { status });
   }
 
-  const body = await request.json();
+  const body = await safeJson<{ name?: unknown; content?: unknown; isPricing?: unknown }>(request);
+  if (!body) {
+    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
+  }
 
-  const updateData: Record<string, unknown> = {};
-  if (body.name !== undefined) updateData.name = body.name;
-  if (body.content !== undefined) updateData.content = body.content;
+  const updateData: { name?: string; content?: string; isPricing?: boolean | null } = {};
+  if (body.name !== undefined) {
+    if (typeof body.name !== "string" || !body.name.trim()) {
+      return NextResponse.json({ error: "name must be a non-empty string" }, { status: 400 });
+    }
+    updateData.name = body.name.trim().slice(0, 120);
+  }
+  if (body.content !== undefined) {
+    if (typeof body.content !== "string") {
+      return NextResponse.json({ error: "content must be a string" }, { status: 400 });
+    }
+    updateData.content = body.content;
+  }
+  // true/false = seller's explicit pricing-tab choice; null = back to the
+  // name heuristic (engagement-score.ts tabIsPricing).
+  if (body.isPricing !== undefined) {
+    if (body.isPricing !== null && typeof body.isPricing !== "boolean") {
+      return NextResponse.json({ error: "isPricing must be a boolean or null" }, { status: 400 });
+    }
+    updateData.isPricing = body.isPricing;
+  }
 
   const tab = await prisma.tab.update({
     where: { id: tabId },

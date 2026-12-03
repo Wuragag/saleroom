@@ -8,16 +8,21 @@
  *  - Generate / restore a visitor UUID from localStorage
  *  - Start / resume a buyer session (POST /api/buyer/session)
  *  - Track tab views via the `sr:tab_view` custom DOM event
- *  - Track scroll depth (25 / 50 / 75 / 100%)
+ *  - Track scroll depth (25 / 50 / 75 / 100%) through the active tab's panel
  *  - Track CTA clicks (seller-authored CTA button / banner blocks, [data-cta]),
  *    outbound link clicks and file downloads
- *  - Flush events + send the heartbeat PATCH every 60s and on tab-hide/pagehide
+ *  - Flush events + send the heartbeat PATCH every 60s (plus once early, so
+ *    the "someone is reading" alert lands while they still are) and on
+ *    tab-hide/pagehide
+ *
+ * The browser only reports measurements (visible time, tab dwell, events).
+ * Score, CTA, pricing and download signals are derived server-side.
  */
 
 import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { createVisibleTimeTracker, type VisibleTimeTracker } from "@/lib/visible-time";
-import { isPricingTabName } from "@/lib/engagement-score";
+import { contentScrollPercent } from "@/lib/buyer-events";
 import { getOrCreateVisitorId } from "@/lib/visitor-id";
 
 // rrweb is a meaningful chunk (~60KB) — code-split it out of every published
@@ -39,6 +44,11 @@ const SESSION_API = "/api/buyer/session";
 const EVENTS_API  = "/api/buyer/events";
 
 const HEARTBEAT_INTERVAL_MS = 60_000;
+/** First heartbeat, just past the server's 10s "real visit" threshold. */
+const EARLY_HEARTBEAT_MS = 15_000;
+/** Dwell after which a tab's depth is checked even without a scroll event. */
+const SCROLL_CHECK_DWELL_MS = 3_000;
+const TAB_PANEL_SELECTOR = ".pub-tab-content";
 
 /** Seller-authored calls to action (see pub-nodes.ts ctaButton / banner). */
 const CTA_SELECTOR = '[data-type="cta-button"] a, [data-type="banner"] a, [data-cta]';
@@ -104,15 +114,13 @@ export function BuyerAnalyticsTracker({ pageId, initialTabId, initialTabName, re
     initialTabId ? { id: initialTabId, name: initialTabName ?? "" } : null
   );
   const pendingEvents  = useRef<PendingEvent[]>([]);
-  const ctaClickedRef  = useRef(false);
-  const pricingTabRef  = useRef(false);
   // A deep-linked tab (#anchor) dispatches sr:tab_view on mount, before the
   // session POST resolves; when that happened, init must not reset the active
   // tab back to the first one.
   const tabViewSeenRef = useRef(false);
-  const fileDownloaded = useRef(false);
   const scrollDepth    = useRef(0);
   const scrollDebounce = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const scrollCheckTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // ── helpers ──────────────────────────────────────────────────────────────
   // All helpers are stored in a stable ref so that setInterval / addEventListener
@@ -180,14 +188,43 @@ export function BuyerAnalyticsTracker({ pageId, initialTabId, initialTabName, re
         map.set(tabId, { tabId, tabName, startedAt: now, duration: 0, viewCount: 1 });
       }
 
-      if (isPricingTabName(tabName)) {
-        pricingTabRef.current = true;
-      }
-
       activeTabRef.current = { id: tabId, name: tabName };
       // Scroll depth is per-section: reset milestones so the new tab tracks its
       // own scroll independently of the previous one.
       scrollDepth.current = 0;
+      // A tab that fits on screen never fires a scroll event; check its depth
+      // once the reader has actually dwelt on it (and the panel has rendered).
+      if (scrollCheckTimer.current) clearTimeout(scrollCheckTimer.current);
+      scrollCheckTimer.current = setTimeout(() => {
+        if (!hiddenRef.current && activeTabRef.current?.id === tabId) {
+          helpersRef.current.checkScrollDepth();
+        }
+      }, SCROLL_CHECK_DWELL_MS);
+    },
+
+    /** Queue any newly-passed scroll milestones for the active tab. */
+    checkScrollDepth() {
+      const panel = document.querySelector(TAB_PANEL_SELECTOR);
+      let pct: number;
+      if (panel) {
+        const rect = panel.getBoundingClientRect();
+        pct = contentScrollPercent(rect.top, rect.height, window.innerHeight);
+      } else {
+        const el = document.documentElement;
+        pct = el.scrollHeight > 0
+          ? Math.round(((el.scrollTop + el.clientHeight) / el.scrollHeight) * 100)
+          : 0;
+      }
+      const active = activeTabRef.current;
+      for (const m of [25, 50, 75, 100] as const) {
+        if (pct >= m && scrollDepth.current < m) {
+          scrollDepth.current = m;
+          helpersRef.current.queueEvent(`SCROLL_${m}`, {
+            depth: m,
+            tabId: active?.id ?? null,
+          });
+        }
+      }
     },
 
     async flushEvents() {
@@ -214,11 +251,8 @@ export function BuyerAnalyticsTracker({ pageId, initialTabId, initialTabName, re
           keepalive: true,
           headers:   { "Content-Type": "application/json" },
           body:      JSON.stringify({
-            duration:         h.currentDurationSeconds(),
+            duration: h.currentDurationSeconds(),
             tabViews,
-            ctaClicked:       ctaClickedRef.current,
-            pricingTabViewed: pricingTabRef.current,
-            fileDownloaded:   fileDownloaded.current,
           }),
         });
       } catch {/* non-critical */}
@@ -277,7 +311,6 @@ export function BuyerAnalyticsTracker({ pageId, initialTabId, initialTabName, re
               duration:  (Number(tv.duration) || 0) * 1000,
               viewCount: Number(tv.viewCount) || 1,
             });
-            if (isPricingTabName(tv.tabName)) pricingTabRef.current = true;
           }
         }
 
@@ -314,26 +347,14 @@ export function BuyerAnalyticsTracker({ pageId, initialTabId, initialTabName, re
     function onScroll() {
       if (scrollDebounce.current) clearTimeout(scrollDebounce.current);
       scrollDebounce.current = setTimeout(() => {
-        const el  = document.documentElement;
-        const pct = Math.round(((el.scrollTop + el.clientHeight) / el.scrollHeight) * 100);
-        const milestones = [25, 50, 75, 100] as const;
-        const active = activeTabRef.current;
-        for (const m of milestones) {
-          if (pct >= m && scrollDepth.current < m) {
-            scrollDepth.current = m;
-            helpersRef.current.queueEvent(`SCROLL_${m}`, {
-              depth: m,
-              tabId: active?.id ?? null,
-              tabName: active?.name ?? null,
-            });
-          }
-        }
+        helpersRef.current.checkScrollDepth();
       }, 300);
     }
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => {
       window.removeEventListener("scroll", onScroll);
       if (scrollDebounce.current) clearTimeout(scrollDebounce.current);
+      if (scrollCheckTimer.current) clearTimeout(scrollCheckTimer.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -358,15 +379,16 @@ export function BuyerAnalyticsTracker({ pageId, initialTabId, initialTabName, re
       // missed every non-English or non-salesy label and flagged random
       // buttons.
       if (target.closest(CTA_SELECTOR)) {
-        ctaClickedRef.current = true;
         h.queueEvent("CTA_CLICK", { label: label.slice(0, 80), href: rawHref || undefined, tabId });
+        // Send now: a CTA usually navigates away, and it's the strongest
+        // signal the seller is waiting for.
+        void h.flushEvents();
         return;
       }
       if (!(target instanceof HTMLAnchorElement) || !rawHref) return;
 
       const isFile = target.hasAttribute("download") || FILE_HREF.test(rawHref);
       if (isFile) {
-        fileDownloaded.current = true;
         h.queueEvent("FILE_DOWNLOAD", {
           href: rawHref,
           fileName: target.getAttribute("download") || undefined,
@@ -390,6 +412,10 @@ export function BuyerAnalyticsTracker({ pageId, initialTabId, initialTabName, re
       helpersRef.current.flushEvents();
       helpersRef.current.sendHeartbeat();
     }, HEARTBEAT_INTERVAL_MS);
+    const earlyTimer = setTimeout(() => {
+      helpersRef.current.flushEvents();
+      helpersRef.current.sendHeartbeat();
+    }, EARLY_HEARTBEAT_MS);
 
     function onVisibilityChange() {
       const visible = document.visibilityState !== "hidden";
@@ -413,6 +439,7 @@ export function BuyerAnalyticsTracker({ pageId, initialTabId, initialTabName, re
 
     return () => {
       clearInterval(heartbeatTimer);
+      clearTimeout(earlyTimer);
       document.removeEventListener("visibilitychange", onVisibilityChange);
       window.removeEventListener("pagehide", onPageHide);
       // Final flush on unmount

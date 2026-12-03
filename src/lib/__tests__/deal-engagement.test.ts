@@ -76,3 +76,32 @@ describe("rollupDealEngagement", () => {
     expect(res.intent).toBe("Warm");
   });
 });
+
+describe("rollupDealEngagement decay", () => {
+  const NOW = new Date("2026-12-03T12:00:00Z");
+  const daysAgo = (n: number) => new Date(NOW.getTime() - n * 24 * 60 * 60 * 1000);
+
+  it("an engaged deal that went quiet for 2+ weeks reads Cooling", () => {
+    const res = rollupDealEngagement(
+      [page({ visitorCount: 1, topScore: 80, lastSeenAt: daysAgo(20) })],
+      NOW
+    );
+    expect(res.intent).toBe("Cooling");
+  });
+
+  it("a deal quiet for a month reads Cold, whatever the score", () => {
+    const res = rollupDealEngagement(
+      [page({ visitorCount: 1, topScore: 95, lastSeenAt: daysAgo(45) })],
+      NOW
+    );
+    expect(res.intent).toBe("Cold");
+  });
+
+  it("a currently high-intent visitor still wins", () => {
+    const res = rollupDealEngagement(
+      [page({ visitorCount: 1, topScore: 20, lastSeenAt: daysAgo(2), highIntentCount: 1 })],
+      NOW
+    );
+    expect(res.intent).toBe("High Intent");
+  });
+});

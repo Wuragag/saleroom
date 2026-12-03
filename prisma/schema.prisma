@@ -247,6 +247,9 @@ model Tab {
   name      String   @default("Overview")
   order     Int      @default(0)
   content   String   @default("{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\"}]}")
+  // Seller's explicit "this is the pricing tab" choice; null = infer from the
+  // tab name (engagement-score.ts tabIsPricing). Drives the pricing intent signal.
+  isPricing Boolean?
   pageId    String
   page      Page     @relation(fields: [pageId], references: [id], onDelete: Cascade)
   createdAt DateTime @default(now())
@@ -570,9 +573,12 @@ model BuyerVisitor {
   totalSessions   Int            @default(0)
   engagementScore Int            @default(0)
   ctaClicked      Boolean        @default(false)
+  // Server-derived (from the page's pricing tabs), sticky like ctaClicked
+  pricingTabViewed Boolean       @default(false)
 
   @@unique([visitorHash, pageId])
   @@index([pageId])
+  @@index([pageId, lastSeenAt])
   @@index([contactId])
 }
 
@@ -586,6 +592,9 @@ model BuyerSession {
   duration        Int            @default(0)
   engagementScore Int            @default(0)
   isReturn        Boolean        @default(false)
+  // Set once when the owner's "someone is viewing" email was claimed for
+  // this session (atomic UPDATE … WHERE notifiedAt IS NULL)
+  notifiedAt      DateTime?
   tabViews        BuyerTabView[]
   events          BuyerEvent[]
   recordings      SessionRecording[]

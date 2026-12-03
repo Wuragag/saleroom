@@ -22,7 +22,7 @@ export interface DealPageEngagement {
   topScore: number;
   /** BuyerVisitor rows on the page */
   visitorCount: number;
-  /** BuyerVisitor rows matching HIGH_INTENT_VISITOR_WHERE */
+  /** BuyerVisitor rows matching highIntentVisitorWhere() (active + engaged) */
   highIntentCount: number;
 }
 
@@ -36,7 +36,8 @@ export interface DealEngagementRollup {
 }
 
 export function rollupDealEngagement(
-  pages: DealPageEngagement[]
+  pages: DealPageEngagement[],
+  now: Date = new Date()
 ): DealEngagementRollup {
   let lastActivityAt: Date | null = null;
   let topScore = 0;
@@ -56,11 +57,17 @@ export function rollupDealEngagement(
     return { lastActivityAt: null, intent: null, topScore: 0 };
   }
 
-  // highIntentCount mirrors HIGH_INTENT_VISITOR_WHERE (CTA click, pricing-tab
-  // view, or 70+ stored score) — the DB-side version of getIntentLabel's
-  // override inputs, which the grouped query can't surface per-visitor.
+  // highIntentCount mirrors highIntentVisitorWhere() (CTA click, pricing-tab
+  // view, or 70+ stored score, active in the last 14 days) — the DB-side
+  // version of getIntentLabel's "High Intent", which the grouped query can't
+  // surface per visitor. Otherwise the best score decays with the most recent
+  // activity: an engaged deal that went quiet reads Cooling, then Cold.
+  // (Recency is deal-wide, so a CTA clicker gone quiet while a colleague
+  // still skims reads Warm/Cooling from the score, not High Intent.)
   const intent: IntentLabel =
-    highIntentCount > 0 ? "High Intent" : getIntentLabel(topScore, false, false);
+    highIntentCount > 0
+      ? "High Intent"
+      : getIntentLabel(topScore, false, false, lastActivityAt, now);
 
   return { lastActivityAt, intent, topScore };
 }

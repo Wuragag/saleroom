@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { checkPageAccess } from "@/lib/team-auth";
-import { getIntentLabel, isPricingTabName } from "@/lib/engagement-score";
+import { strongestIntent } from "@/lib/engagement-score";
 import { sharePageWithContacts, MAX_SHARE_CONTACTS } from "@/lib/page-share";
 import { withErrorHandler } from "@/lib/api-error";
 
@@ -29,22 +29,25 @@ export const GET = withErrorHandler(async (
           totalSessions: true,
           lastSeenAt: true,
           ctaClicked: true,
-          sessions: {
-            select: {
-              tabViews: { select: { tabName: true } },
-            },
-          },
+          pricingTabViewed: true,
         },
       },
     },
     orderBy: { createdAt: "desc" },
   });
 
+  const now = new Date();
   const rows = contacts.map((c) => {
-    const v = c.visitors[0]; // a contact maps to at most one visitor per page
-    const pricingTabViewed = v?.sessions.some((s) =>
-      s.tabViews.some((tv) => isPricingTabName(tv.tabName))
-    ) ?? false;
+    // A contact can map to several visitors on one page (new device, a
+    // forwarded link opened by a colleague) — fold them.
+    const vs = c.visitors;
+    const v = vs.length
+      ? {
+          engagementScore: Math.max(...vs.map((x) => x.engagementScore)),
+          totalSessions: vs.reduce((n, x) => n + x.totalSessions, 0),
+          lastSeenAt: new Date(Math.max(...vs.map((x) => x.lastSeenAt.getTime()))),
+        }
+      : null;
 
     return {
       id: c.id,
@@ -56,9 +59,7 @@ export const GET = withErrorHandler(async (
       engagementScore: v?.engagementScore ?? 0,
       totalSessions: v?.totalSessions ?? 0,
       lastSeenAt: v?.lastSeenAt?.toISOString() ?? null,
-      intent: v
-        ? getIntentLabel(v.engagementScore, v.ctaClicked, pricingTabViewed)
-        : null,
+      intent: strongestIntent(vs, now),
     };
   });
 

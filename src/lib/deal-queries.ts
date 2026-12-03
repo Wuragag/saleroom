@@ -1,10 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { accessibleDealWhere, canViewLinkedPage } from "@/lib/deal-auth";
-import {
-  HIGH_INTENT_VISITOR_WHERE,
-  getIntentLabel,
-  isPricingTabName,
-} from "@/lib/engagement-score";
+import { highIntentVisitorWhere, strongestIntent } from "@/lib/engagement-score";
 import {
   rollupDealEngagement,
   type DealPageEngagement,
@@ -24,7 +20,7 @@ import type {
 // the analytics-overview pattern: batched groupBy(["pageId"]) over all linked
 // pageIds instead of per-deal queries, and always the STORED
 // BuyerVisitor.engagementScore column (never recomputed) so counts agree with
-// HIGH_INTENT_VISITOR_WHERE everywhere else.
+// highIntentVisitorWhere() everywhere else.
 
 const iso = (d: Date | null | undefined): string | null =>
   d ? d.toISOString() : null;
@@ -73,7 +69,7 @@ async function loadPageEngagement(
     }),
     prisma.buyerVisitor.groupBy({
       by: ["pageId"],
-      where: { pageId: { in: pageIds }, ...HIGH_INTENT_VISITOR_WHERE },
+      where: { pageId: { in: pageIds }, ...highIntentVisitorWhere() },
       _count: { id: true },
     }),
   ]);
@@ -239,11 +235,7 @@ export async function getDealDetail(
                 lastSeenAt: true,
                 engagementScore: true,
                 ctaClicked: true,
-                sessions: {
-                  select: {
-                    tabViews: { select: { tabName: true } },
-                  },
-                },
+                pricingTabViewed: true,
               },
             },
           },
@@ -276,27 +268,13 @@ export async function getDealDetail(
     else contactsByEmail.set(key, [c]);
   }
 
+  const now = new Date();
   const stakeholders: DealStakeholderRow[] = deal.stakeholders.map((s) => {
     const matched = contactsByEmail.get(s.email) ?? [];
+    const visitors = matched.flatMap((c) => c.visitors);
     let lastSeenAt: Date | null = null;
-    let topScore = 0;
-    let ctaClicked = false;
-    let pricingViewed = false;
-    let hasVisits = false;
-    for (const contact of matched) {
-      for (const v of contact.visitors) {
-        hasVisits = true;
-        if (!lastSeenAt || v.lastSeenAt > lastSeenAt) lastSeenAt = v.lastSeenAt;
-        if (v.engagementScore > topScore) topScore = v.engagementScore;
-        if (v.ctaClicked) ctaClicked = true;
-        if (
-          v.sessions.some((sess) =>
-            sess.tabViews.some((t) => isPricingTabName(t.tabName))
-          )
-        ) {
-          pricingViewed = true;
-        }
-      }
+    for (const v of visitors) {
+      if (!lastSeenAt || v.lastSeenAt > lastSeenAt) lastSeenAt = v.lastSeenAt;
     }
     return {
       id: s.id,
@@ -304,9 +282,7 @@ export async function getDealDetail(
       email: s.email,
       title: s.title,
       lastSeenAt: iso(lastSeenAt),
-      intent: hasVisits
-        ? getIntentLabel(topScore, ctaClicked, pricingViewed)
-        : null,
+      intent: strongestIntent(visitors, now),
     };
   });
 

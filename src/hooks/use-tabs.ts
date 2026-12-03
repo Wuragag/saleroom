@@ -12,6 +12,7 @@ interface UseTabsReturn {
   setActiveTabId: (id: string) => void;
   addTab: (name?: string) => Promise<TabData | null>;
   renameTab: (tabId: string, name: string) => Promise<void>;
+  setTabPricing: (tabId: string, isPricing: boolean | null) => Promise<void>;
   deleteTab: (tabId: string) => Promise<void>;
   reorderTabs: (tabIds: string[]) => Promise<void>;
   saveTabContent: (tabId: string, content: string) => Promise<void>;
@@ -75,6 +76,25 @@ export function useTabs(pageId: string, initialTabs: TabData[]): UseTabsReturn {
           prev.map((t) => (t.id === tabId ? { ...t, name: prevName! } : t))
         );
       }
+    }
+  }, []);
+
+  const setTabPricing = useCallback(async (tabId: string, isPricing: boolean | null) => {
+    let prev: boolean | null | undefined;
+    setTabs((tabs) =>
+      tabs.map((t) => {
+        if (t.id !== tabId) return t;
+        prev = t.isPricing ?? null;
+        return { ...t, isPricing };
+      })
+    );
+    try {
+      await apiClient.put(`/api/tabs/${tabId}`, { isPricing });
+    } catch {
+      toast.error("Failed to update the pricing tab");
+      setTabs((tabs) =>
+        tabs.map((t) => (t.id === tabId ? { ...t, isPricing: prev ?? null } : t))
+      );
     }
   }, []);
 
@@ -157,6 +177,7 @@ export function useTabs(pageId: string, initialTabs: TabData[]): UseTabsReturn {
     setActiveTabId,
     addTab,
     renameTab,
+    setTabPricing,
     deleteTab,
     reorderTabs,
     saveTabContent,

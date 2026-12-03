@@ -14,7 +14,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/generated/prisma";
-import { getIntentLabel, HIGH_INTENT_VISITOR_WHERE } from "@/lib/engagement-score";
+import { getIntentLabel, highIntentVisitorWhere } from "@/lib/engagement-score";
 import { aggregateSections, type SectionScrollInput } from "@/lib/section-engagement";
 import { checkPageAccessFor } from "@/lib/team-auth";
 import { withErrorHandler } from "@/lib/api-error";
@@ -57,6 +57,7 @@ export const GET = withErrorHandler(async (
   const range = req.nextUrl.searchParams.get("range") ?? "30d";
   const sinceDate = getRangeDate(range);
 
+  const now = new Date();
   const limit = Math.min(200, Math.max(1, parseInt(req.nextUrl.searchParams.get("limit") ?? "50", 10) || 50));
   // Keyset pagination on (lastSeenAt, id): a live heartbeat moves a visitor
   // to the top between requests, which made offset pages repeat one visitor
@@ -111,7 +112,9 @@ export const GET = withErrorHandler(async (
       prisma.buyerVisitor.count({
         where: { ...visitorWhere, sessions: { some: { ...sessionWhere, isReturn: true } } },
       }),
-      prisma.buyerVisitor.count({ where: { ...visitorWhere, ...HIGH_INTENT_VISITOR_WHERE } }),
+      // "Currently" high intent (active in the last 14 days) — the same
+      // definition every other surface counts.
+      prisma.buyerVisitor.count({ where: { ...visitorWhere, ...highIntentVisitorWhere(now) } }),
       prisma.buyerVisitor.aggregate({ where: visitorWhere, _avg: { engagementScore: true } }),
     ]);
 
@@ -119,7 +122,7 @@ export const GET = withErrorHandler(async (
   if (hasMore) visitors.length = limit;
   const ids = visitors.map((v) => v.id);
 
-  const [totals, highIntentRows, pricingRows] = ids.length
+  const [totals] = ids.length
     ? await Promise.all([
         // Range totals over *all* in-range sessions, not only the listed ones.
         prisma.buyerSession.groupBy({
@@ -128,24 +131,9 @@ export const GET = withErrorHandler(async (
           _sum: { duration: true },
           _count: { _all: true },
         }),
-        // Intent is a property of the visitor (all-time), decided by the same
-        // HIGH_INTENT_VISITOR_WHERE the summary count and every other surface use.
-        prisma.buyerVisitor.findMany({
-          where: { id: { in: ids }, ...HIGH_INTENT_VISITOR_WHERE },
-          select: { id: true },
-        }),
-        prisma.buyerVisitor.findMany({
-          where: {
-            id: { in: ids },
-            sessions: { some: { tabViews: { some: { tabName: { contains: "pric", mode: "insensitive" } } } } },
-          },
-          select: { id: true },
-        }),
       ])
-    : [[], [], []];
+    : [[]];
   const totalsMap = new Map(totals.map((t) => [t.visitorId, t]));
-  const highIntentIds = new Set(highIntentRows.map((r) => r.id));
-  const pricingIds = new Set(pricingRows.map((r) => r.id));
 
   const rows = visitors.map((v) => {
     const t = totalsMap.get(v.id);
@@ -160,8 +148,6 @@ export const GET = withErrorHandler(async (
     }
     const mostViewedTab =
       [...tabDurationMap.values()].sort((a, b) => b.duration - a.duration)[0]?.name ?? "—";
-
-    const pricingTabViewed = pricingIds.has(v.id);
 
     const sections = aggregateSections(
       v.sessions.map((s) => ({
@@ -193,10 +179,10 @@ export const GET = withErrorHandler(async (
       engagementScore: v.engagementScore,
       mostViewedTab,
       ctaClicked: v.ctaClicked,
-      pricingTabViewed,
-      intent: highIntentIds.has(v.id)
-        ? ("High Intent" as const)
-        : getIntentLabel(v.engagementScore, false, false),
+      pricingTabViewed: v.pricingTabViewed,
+      // Intent is a property of the visitor: stored score + flags + recency,
+      // the same inputs highIntentVisitorWhere() counts in the summary.
+      intent: getIntentLabel(v.engagementScore, v.ctaClicked, v.pricingTabViewed, v.lastSeenAt, now),
       contactName: v.contact?.name ?? null,
       contactEmail: v.contact?.email ?? null,
       sections,

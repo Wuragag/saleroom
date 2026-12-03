@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
-import { HIGH_INTENT_VISITOR_WHERE } from "@/lib/engagement-score";
+import { highIntentVisitorWhere } from "@/lib/engagement-score";
 import { accessiblePageWhere, getUserTeamId } from "@/lib/team-auth";
 import { AppShell } from "@/components/app-shell";
 import { AnalyticsTable } from "@/components/analytics-table";
@@ -88,7 +88,7 @@ export default async function AnalyticsPage({
     }),
     // Fix: was sequential, now parallel
     prisma.buyerVisitor.count({
-      where: { pageId: { in: allPageIds }, ...HIGH_INTENT_VISITOR_WHERE },
+      where: { pageId: { in: allPageIds }, ...highIntentVisitorWhere() },
     }),
 
     // Fix #1: Batched per-page stats (4 queries total instead of 4*N)
@@ -110,7 +110,7 @@ export default async function AnalyticsPage({
     }),
     prisma.buyerVisitor.groupBy({
       by: ["pageId"],
-      where: { pageId: { in: pageIds }, ...HIGH_INTENT_VISITOR_WHERE },
+      where: { pageId: { in: pageIds }, ...highIntentVisitorWhere() },
       _count: { id: true },
     }),
   ]);

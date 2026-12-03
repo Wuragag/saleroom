@@ -11,7 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { PageContainer } from "@/components/ui/page-container";
 import { PageHeader } from "@/components/ui/page-header";
 import { SectionEngagementPanel } from "@/components/section-engagement-panel";
-import { HIGH_INTENT_VISITOR_WHERE } from "@/lib/engagement-score";
+import { highIntentVisitorWhere } from "@/lib/engagement-score";
 import { formatDuration, formatRelativeTime } from "@/lib/format-utils";
 import { prisma } from "@/lib/prisma";
 import { aggregateSections, mergeWithPageTabs } from "@/lib/section-engagement";
@@ -69,7 +69,7 @@ export default async function PageAnalyticsDetail({
       _max: { createdAt: true },
     }),
     prisma.buyerVisitor.count({
-      where: { pageId, ...HIGH_INTENT_VISITOR_WHERE },
+      where: { pageId, ...highIntentVisitorWhere() },
     }),
     prisma.tab.findMany({
       where: { pageId },

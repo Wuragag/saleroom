@@ -145,42 +145,82 @@ export async function sendTeamInviteEmail(
   });
 }
 
+/** Minimal HTML escaping for values interpolated into email markup. */
+export function escapeEmailHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+export interface ViewNotificationInput {
+  pageTitle: string;
+  /** Deep link to the page's analytics */
+  analyticsUrl: string;
+  /** Known contact (personal link / email gate), else null = anonymous */
+  visitorName: string | null;
+  visitorEmail: string | null;
+  /** 1 = first visit */
+  visitNumber: number;
+  /** Human-readable signals so far, e.g. "Clicked “Book a call”" */
+  signals: string[];
+}
+
+/** "Maya Chen", "maya@acme.com" or "Someone" — plain text, unescaped. */
+export function viewNotificationWho(input: Pick<ViewNotificationInput, "visitorName" | "visitorEmail">): string {
+  return input.visitorName?.trim() || input.visitorEmail?.trim() || "Someone";
+}
+
 export async function sendViewNotificationEmail(
   email: string,
-  pageTitle: string,
-  analyticsUrl: string,
-  isReturn: boolean
+  input: ViewNotificationInput
 ): Promise<void> {
-  const visitorLabel = isReturn ? "A returning visitor" : "A new visitor";
+  const who = viewNotificationWho(input);
+  const visit =
+    input.visitNumber <= 1 ? "first visit" : `visit #${input.visitNumber}`;
+  const subject = `${who} is reading "${input.pageTitle}" (${visit})`;
 
   if (!process.env.RESEND_API_KEY) {
     console.log(
-      `\n[View Notification — dev mode]\nEmail: ${email}\nPage: ${pageTitle}\nVisitor: ${visitorLabel}\nAnalytics: ${analyticsUrl}\n`
+      `\n[View Notification — dev mode]\nEmail: ${email}\nSubject: ${subject}\nSignals: ${input.signals.join("; ") || "—"}\nAnalytics: ${input.analyticsUrl}\n`
     );
     return;
   }
 
   const resend = new Resend(process.env.RESEND_API_KEY);
+  const title = escapeEmailHtml(input.pageTitle);
+  const whoHtml = escapeEmailHtml(who);
+  const emailLine =
+    input.visitorName && input.visitorEmail
+      ? `<span style="color:#a1a1aa;">(${escapeEmailHtml(input.visitorEmail)})</span>`
+      : "";
+  const signals = input.signals.length
+    ? `<ul style="font-size:14px;color:#3f3f46;margin:0 0 24px;padding-left:18px;line-height:1.6;">${input.signals
+        .map((sig) => `<li>${escapeEmailHtml(sig)}</li>`)
+        .join("")}</ul>`
+    : "";
 
   await resend.emails.send({
     from: FROM,
     to: email,
-    subject: `${visitorLabel} is viewing "${pageTitle}"`,
+    subject,
     html: `
 <!DOCTYPE html>
 <html>
   <body style="font-family:sans-serif;background:#f4f4f5;margin:0;padding:40px 16px;">
     <div style="max-width:420px;margin:0 auto;background:#fff;border:1px solid #e4e4e7;border-radius:16px;padding:32px;">
       <h1 style="font-size:20px;font-weight:700;margin:0 0 8px;color:#09090b;">
-        ${visitorLabel} is on your page
+        ${whoHtml} is on your page
       </h1>
-      <p style="font-size:14px;color:#71717a;margin:0 0 24px;line-height:1.5;">
-        Someone just opened <strong>&ldquo;${pageTitle}&rdquo;</strong>.
-        Head to your analytics to see what they engage with.
+      <p style="font-size:14px;color:#71717a;margin:0 0 16px;line-height:1.5;">
+        ${whoHtml} ${emailLine} is reading <strong>&ldquo;${title}&rdquo;</strong> right now &mdash; ${visit}.
       </p>
-      <a href="${analyticsUrl}"
+      ${signals}
+      <a href="${escapeEmailHtml(input.analyticsUrl)}"
          style="display:inline-block;background:#09090b;color:#fff;font-size:14px;font-weight:600;padding:10px 24px;border-radius:8px;text-decoration:none;">
-        View analytics
+        See what they&apos;re reading
       </a>
       <p style="font-size:12px;color:#a1a1aa;margin:24px 0 0;line-height:1.5;">
         You&apos;re receiving this because view notifications are enabled for this

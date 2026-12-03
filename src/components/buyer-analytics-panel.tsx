@@ -8,6 +8,7 @@ import {
   Flame,
   Sun,
   Snowflake,
+  TrendingDown,
   Check,
   Minus,
   ChevronRight,
@@ -20,8 +21,10 @@ import type {
   SectionEngagement,
   BuyerSessionSummary,
   BuyerAnalyticsSummary,
+  IntentLabel,
 } from "@/types";
 import { formatDuration } from "@/lib/format-utils";
+import { INTENT_BADGE_VARIANT, INTENT_DESCRIPTION } from "@/lib/intent-display";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -35,17 +38,19 @@ interface BuyerAnalyticsPanelProps {
 type Range = "7d" | "30d" | "all";
 
 function IntentBadge({ intent }: { intent: BuyerVisitorRow["intent"] }) {
-  const config: Record<
-    string,
-    { variant: "success" | "warning" | "neutral"; Icon: LucideIcon }
-  > = {
-    "High Intent": { variant: "success", Icon: Flame },
-    "Warm":        { variant: "warning", Icon: Sun },
-    "Cold":        { variant: "neutral", Icon: Snowflake },
+  const icons: Record<IntentLabel, LucideIcon> = {
+    "High Intent": Flame,
+    Warm: Sun,
+    Cooling: TrendingDown,
+    Cold: Snowflake,
   };
-  const { variant, Icon } = config[intent] ?? config["Cold"];
+  const Icon = icons[intent] ?? Snowflake;
   return (
-    <Badge variant={variant} className="gap-1 rounded-full">
+    <Badge
+      variant={INTENT_BADGE_VARIANT[intent] ?? "neutral"}
+      className="gap-1 rounded-full"
+      title={INTENT_DESCRIPTION[intent]}
+    >
       <Icon className="h-3 w-3 shrink-0" aria-hidden="true" />
       {intent}
     </Badge>

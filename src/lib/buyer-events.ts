@@ -158,3 +158,20 @@ export function buyerEventDetail(type: string, metadataJson: string): Record<str
   }
   return detail;
 }
+
+/**
+ * How far through a content element the reader has got, in percent: the
+ * share of the element that is above the viewport's bottom edge. Measuring
+ * the active tab's panel (not the whole document) keeps a short tab under a
+ * tall header/footer from reading 0% — or a long footer from reading 100%.
+ * A tab that fits on screen counts as fully read.
+ */
+export function contentScrollPercent(
+  rectTop: number,
+  rectHeight: number,
+  viewportHeight: number
+): number {
+  if (!(rectHeight > 0)) return 0;
+  const seen = (viewportHeight - rectTop) / rectHeight;
+  return Math.max(0, Math.min(100, Math.round(seen * 100)));
+}

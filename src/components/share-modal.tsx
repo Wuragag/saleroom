@@ -15,6 +15,7 @@ import {
 import { X, Send, Copy, Check, Loader2, Trash2, ExternalLink, Bell, Video } from "lucide-react";
 import { toast } from "sonner";
 import { apiClient, ApiError } from "@/lib/api-client";
+import { INTENT_BADGE_VARIANT } from "@/lib/intent-display";
 import type { PageContactRow } from "@/types";
 
 interface ShareModalProps {
@@ -325,13 +326,7 @@ export function ShareModal({ open, onOpenChange, pageId, slug, pageTitle }: Shar
                     )}
                     {c.intent && (
                       <Badge
-                        variant={
-                          c.intent === "High Intent"
-                            ? "success"
-                            : c.intent === "Warm"
-                            ? "warning"
-                            : "neutral"
-                        }
+                        variant={INTENT_BADGE_VARIANT[c.intent] ?? "neutral"}
                         className="text-3xs font-medium px-1.5 py-0.5 rounded-full"
                       >
                         {c.intent}

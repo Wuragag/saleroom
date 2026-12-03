@@ -329,14 +329,18 @@ Two layers of tracking: lightweight page analytics and rich per-buyer intelligen
 ### Buyer Intelligence
 Deep, identity-aware engagement on published pages:
 - **Visitors** (`BuyerVisitor`) — deduped by a visitor hash, with first/last seen,
-  session count, a computed **engagement score**, and a CTA-clicked flag. Linked to
-  a named `PageContact` when known.
+  session count, a computed **engagement score**, and CTA-clicked /
+  pricing-viewed flags. Linked to a named `PageContact` when known.
 - **Sessions** (`BuyerSession`) — visible-time duration, return-visit detection,
   per-session engagement score. Sessions resumed within 30 minutes are seeded
   with their accumulated duration/tab state so heartbeats never reset totals.
 - **View notifications** — opt-in per page (`Page.notifyOnView`, toggle in the
-  share modal): the owner gets an email when a new visitor session starts
-  (throttled to 5/hour per page, sent post-response via `after()`).
+  share modal): the owner gets an email once a visit is real — ≥10s visible
+  (and ≥10s wall-clock) or a CTA click — not on every bounce. Claimed once per
+  session (`BuyerSession.notifiedAt`), throttled to 5/hour per page, sent
+  post-response via `after()`. The email names the contact when known, the
+  visit number and the signals so far, and deep-links the page's analytics
+  ([`src/lib/buyer-engagement.ts`](../src/lib/buyer-engagement.ts)).
 - **Per-tab views** (`BuyerTabView`) — which tabs a buyer spent time on.
 - **Per-section engagement** — expand any visitor row in the buyer panel to see a
   per-tab breakdown: dwell time, share of total time, view count, and deepest
@@ -346,8 +350,19 @@ Deep, identity-aware engagement on published pages:
   ([`src/lib/section-engagement.ts`](../src/lib/section-engagement.ts)).
 - **Events** (`BuyerEvent`) — granular in-session actions.
 - **Engagement scoring & intent** — visitor activity rolls up into an engagement
-  score and an intent label (e.g. *High Intent / Warm / Cold*) via
-  [`src/lib/engagement-score.ts`](../src/lib/engagement-score.ts).
+  score and an intent label via
+  [`src/lib/engagement-score.ts`](../src/lib/engagement-score.ts):
+  *High Intent* (CTA click, pricing view or 70+), *Warm* (30+), *Cooling*
+  (was engaged, quiet 14–30 days) and *Cold* (light, or quiet 30+ days).
+  Every input is **derived server-side** from stored rows (tab dwell ≥3s
+  validated against the page's real tabs, `CTA_CLICK`/`FILE_DOWNLOAD` events,
+  visible time clamped to wall-clock) — the browser's own booleans are ignored
+  ([`src/lib/buyer-engagement.ts`](../src/lib/buyer-engagement.ts)). The
+  pricing tab is the one the seller marks with the "$" chip in the editor tab
+  bar (`Tab.isPricing`), else detected from a multilingual name pattern
+  (Pricing / Fiyatlandırma / Investment / Preise …). Every surface counts
+  "high intent" with the same `highIntentVisitorWhere()` (active in the last
+  14 days).
 - **Activity timeline** — a reverse-chronological feed of buyer activity for a page
   ([`/api/buyer/timeline/[pageId]`](../src/app/api/buyer/timeline/[pageId]/route.ts)),
   plus a per-buyer analytics panel.
@@ -408,7 +423,7 @@ reporting beyond the open-pipeline total, no external logging or integrations.
   (`canViewLinkedPage` in [`src/lib/deal-auth.ts`](../src/lib/deal-auth.ts)).
 - **Deal-level engagement rollup** — the existing buyer intelligence rolled up
   across linked rooms (no new tracking): last buyer activity + an intent label
-  reusing `getIntentLabel`/`HIGH_INTENT_VISITOR_WHERE` and the **stored**
+  reusing `getIntentLabel`/`highIntentVisitorWhere()` (with recency decay) and the **stored**
   visitor scores. Pure fold in
   [`src/lib/deal-engagement.ts`](../src/lib/deal-engagement.ts) (tested), batched
   queries in [`src/lib/deal-queries.ts`](../src/lib/deal-queries.ts). No

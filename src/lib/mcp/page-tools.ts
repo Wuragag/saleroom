@@ -19,7 +19,7 @@ import { markdownToDoc } from "@/lib/markdown-to-doc";
 import { sanitizeDoc } from "@/lib/ai-page-generation";
 import { collectDocText, findPagePlaceholders } from "@/lib/page-placeholders";
 import { parseDocJson } from "@/lib/pub-html";
-import { getIntentLabel, isPricingTabName } from "@/lib/engagement-score";
+import { getIntentLabel } from "@/lib/engagement-score";
 import { DEFAULT_CONTENT, DEFAULT_TAB_NAME } from "@/lib/constants";
 import {
   ok,
@@ -281,9 +281,6 @@ export function registerPageTools(server: McpServer, p: McpPrincipal) {
             }
           }
           const topTab = [...tabTime.entries()].sort((a, b) => b[1] - a[1])[0];
-          const pricingTabViewed = v.sessions.some((s) =>
-            s.tabViews.some((tv) => isPricingTabName(tv.tabName))
-          );
           return {
             visitorId: v.id,
             name: v.contact?.name ?? null,
@@ -293,7 +290,8 @@ export function registerPageTools(server: McpServer, p: McpPrincipal) {
             sessions: v.totalSessions,
             totalAttentionSeconds: total,
             engagementScore: v.engagementScore,
-            intent: getIntentLabel(v.engagementScore, v.ctaClicked, pricingTabViewed),
+            intent: getIntentLabel(v.engagementScore, v.ctaClicked, v.pricingTabViewed, v.lastSeenAt),
+            pricingTabViewed: v.pricingTabViewed,
             ctaClicked: v.ctaClicked,
             mostViewedTab: topTab?.[0] ?? null,
             firstSeenAt: iso(v.firstSeenAt),

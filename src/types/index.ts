@@ -17,6 +17,8 @@ export interface TabData {
   name: string;
   order: number;
   content: string;
+  /** Seller's explicit pricing-tab choice; null/undefined = infer from name */
+  isPricing?: boolean | null;
   pageId: string;
   createdAt: string;
   updatedAt: string;
@@ -101,7 +103,9 @@ export interface SyncedBlockListItem {
 
 // ──── Buyer Analytics types ────
 
-export type IntentLabel = "High Intent" | "Warm" | "Cold";
+// Single source: the scoring module owns the label union.
+export type { IntentLabel } from "@/lib/engagement-score";
+import type { IntentLabel } from "@/lib/engagement-score";
 
 export interface SectionEngagement {
   tabId: string;

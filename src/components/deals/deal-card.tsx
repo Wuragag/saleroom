@@ -8,13 +8,10 @@ import { cn } from "@/lib/utils";
 import { formatDealValue, formatStageAge, isOverdue } from "@/lib/deals";
 import { formatRelativeTime } from "@/lib/format-utils";
 import { memberDisplayName } from "@/components/deals/member-picker";
-import type { DealListItem, IntentLabel } from "@/types";
+import { INTENT_BADGE_VARIANT } from "@/lib/intent-display";
+import type { DealListItem } from "@/types";
 
-const INTENT_VARIANT: Record<IntentLabel, "success" | "warning" | "neutral"> = {
-  "High Intent": "success",
-  Warm: "warning",
-  Cold: "neutral",
-};
+const INTENT_VARIANT = INTENT_BADGE_VARIANT;
 
 export function formatCloseDate(iso: string): string {
   return new Date(iso).toLocaleDateString("en-US", {
