@@ -11,6 +11,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Loader2, RefreshCw, Video, WifiOff } from "lucide-react";
+import { Button } from "@/components/ui/button";
 // Static import so Next.js's CSS pipeline bundles it — this component only
 // ever loads inside the (dashboard-only) buyer analytics panel.
 import "rrweb-player/dist/style.css";
@@ -50,6 +51,9 @@ export function SessionReplayPlayer({ sessionId }: Props) {
 
         if (cancelled) return;
         setGroups(Array.isArray(data.groups) ? data.groups : []);
+        // Groups are re-planned on every request; follow the server if it
+        // clamped an index that no longer exists.
+        if (typeof data.group === "number" && data.group !== group) setGroup(data.group);
         if (events.length < 2) {
           setState("empty");
           return;
@@ -107,20 +111,17 @@ export function SessionReplayPlayer({ sessionId }: Props) {
         <div role="tablist" aria-label="Browser tabs" className="flex items-center gap-1.5 text-xs">
           <span className="text-muted-foreground mr-1">Opened in {groups.length} tabs at once:</span>
           {groups.map((g, i) => (
-            <button
+            <Button
               key={g.startedAt + i}
               type="button"
               role="tab"
               aria-selected={group === i}
+              size="sm"
+              variant={group === i ? "default" : "outline"}
               onClick={() => setGroup(i)}
-              className={`rounded-md border px-2.5 py-1 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                group === i
-                  ? "border-primary bg-primary text-primary-foreground"
-                  : "border-border text-foreground hover:bg-muted"
-              }`}
             >
               Tab {i + 1}
-            </button>
+            </Button>
           ))}
         </div>
       )}

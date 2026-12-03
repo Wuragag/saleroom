@@ -103,7 +103,8 @@ export const POST = withErrorHandler(async (
     return NextResponse.json({ error: "Recording not available" }, { status: 404 });
   }
 
-  const [page, usage] = await Promise.all([
+  const key = { sessionId_streamId_chunkIndex: { sessionId, streamId, chunkIndex } };
+  const [page, usage, existingChunk] = await Promise.all([
     prisma.page.findUnique({
       where: { id: session.pageId },
       select: { published: true, recordingEnabled: true },
@@ -113,14 +114,16 @@ export const POST = withErrorHandler(async (
       _count: { _all: true },
       _sum: { byteSize: true },
     }),
+    prisma.sessionRecording.findUnique({ where: key, select: { byteSize: true } }),
   ]);
   if (!page?.published || !page.recordingEnabled) {
     return NextResponse.json({ error: "Recording not available" }, { status: 404 });
   }
-  if (
-    usage._count._all >= MAX_CHUNKS_PER_SESSION ||
-    (usage._sum.byteSize ?? 0) + byteSize > MAX_BYTES_PER_SESSION
-  ) {
+  // A rewrite of an existing chunk (the larger pagehide copy of an in-flight
+  // interval flush) replaces that row: it adds no row and only its byte delta.
+  const rowsAfter = usage._count._all + (existingChunk ? 0 : 1);
+  const bytesAfter = (usage._sum.byteSize ?? 0) - (existingChunk?.byteSize ?? 0) + byteSize;
+  if (rowsAfter > MAX_CHUNKS_PER_SESSION || bytesAfter > MAX_BYTES_PER_SESSION) {
     return NextResponse.json({ ok: true, capped: true });
   }
 
@@ -128,7 +131,6 @@ export const POST = withErrorHandler(async (
   // flush in flight when pagehide sends a final keepalive for the same index;
   // without this guard, the smaller interval response can arrive last and
   // overwrite the more complete final payload.
-  const key = { sessionId_streamId_chunkIndex: { sessionId, streamId, chunkIndex } };
   const updated = await prisma.sessionRecording.updateMany({
     where: { sessionId, streamId, chunkIndex, eventCount: { lt: events.length } },
     data: { data, eventCount: events.length, byteSize },

@@ -65,10 +65,9 @@ export function AnalyticsTracker({ pageId }: AnalyticsTrackerProps) {
     };
   }, [viewId]);
 
-  // Track only truly external link clicks (skipped for the page's own team:
-  // no viewId means the view endpoint declined to track this browser)
+  // Track only truly external link clicks (the event endpoint itself skips
+  // the page's own seller/team)
   useEffect(() => {
-    if (!viewId) return;
     const handleClick = (e: MouseEvent) => {
       const target = (e.target as Element).closest("a[href]");
       if (!target) return;
@@ -95,7 +94,7 @@ export function AnalyticsTracker({ pageId }: AnalyticsTrackerProps) {
 
     document.addEventListener("click", handleClick);
     return () => document.removeEventListener("click", handleClick);
-  }, [pageId, viewId]);
+  }, [pageId]);
 
   return null;
 }

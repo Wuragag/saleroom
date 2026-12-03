@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { rateLimit, getClientIp } from "@/lib/rate-limit";
 import { upsertContactFromActivity } from "@/lib/contacts";
 import { withErrorHandler } from "@/lib/api-error";
+import { hashVisitorId, isPlausibleVisitorId } from "@/lib/visitor-hash";
 
 const limiter = rateLimit({ limit: 10, window: "60s" });
 
@@ -70,6 +71,20 @@ export const POST = withErrorHandler(async (
         refToken: nanoid(12),
       },
     });
+
+    // The buyer just identified themselves in this browser: attach the
+    // anonymous visitor record their earlier visits created (only if it has no
+    // identity yet — an explicit gate entry never overrides another contact).
+    if (isPlausibleVisitorId(body.visitorId)) {
+      await prisma.buyerVisitor.updateMany({
+        where: {
+          visitorHash: hashVisitorId(body.visitorId, pageId),
+          pageId,
+          contactId: null,
+        },
+        data: { contactId: contact.id },
+      });
+    }
 
     // Set the ref cookie so future visits bypass the gate
     const cookieStore = await cookies();

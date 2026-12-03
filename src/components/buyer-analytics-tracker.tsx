@@ -18,6 +18,7 @@ import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { createVisibleTimeTracker, type VisibleTimeTracker } from "@/lib/visible-time";
 import { isPricingTabName } from "@/lib/engagement-score";
+import { getOrCreateVisitorId } from "@/lib/visitor-id";
 
 // rrweb is a meaningful chunk (~60KB) — code-split it out of every published
 // page's bundle. It only loads for the small minority of pages that opt into
@@ -42,28 +43,6 @@ const HEARTBEAT_INTERVAL_MS = 60_000;
 /** Seller-authored calls to action (see pub-nodes.ts ctaButton / banner). */
 const CTA_SELECTOR = '[data-type="cta-button"] a, [data-type="banner"] a, [data-cta]';
 const FILE_HREF = /\.(pdf|docx?|xlsx?|pptx?|key|numbers|pages|zip|csv)(\?|#|$)/i;
-
-const VISITOR_ID_KEY = "db_visitor_id";
-// Legacy key (pre-Dealbeam rebrand) — migrate so returning visitors keep identity.
-const LEGACY_VISITOR_ID_KEY = "sr_visitor_id";
-
-function getOrCreateVisitorId(): string {
-  if (typeof window === "undefined") return "";
-  try {
-    const stored =
-      localStorage.getItem(VISITOR_ID_KEY) ?? localStorage.getItem(LEGACY_VISITOR_ID_KEY);
-    if (stored) {
-      // Persist under the new key so the legacy one can eventually be dropped.
-      localStorage.setItem(VISITOR_ID_KEY, stored);
-      return stored;
-    }
-    const id = crypto.randomUUID();
-    localStorage.setItem(VISITOR_ID_KEY, id);
-    return id;
-  } catch {
-    return crypto.randomUUID();
-  }
-}
 
 interface TabViewState {
   tabId: string;

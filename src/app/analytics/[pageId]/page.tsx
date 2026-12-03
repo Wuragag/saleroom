@@ -81,23 +81,31 @@ export default async function PageAnalyticsDetail({
     prisma.$queryRaw<
       { tabId: string; tabName: string; duration: bigint; viewCount: bigint; maxScroll: number | null }[]
     >`
-      SELECT tv."tabId",
-             MAX(tv."tabName") AS "tabName",
-             SUM(tv."duration")::bigint AS "duration",
-             SUM(tv."viewCount")::bigint AS "viewCount",
-             (
-               SELECT MAX(substring(e."type" FROM 8)::int)
-               FROM "BuyerEvent" e
-               JOIN "BuyerSession" s2 ON s2."id" = e."sessionId"
-               WHERE s2."pageId" = ${pageId}
-                 AND e."type" LIKE 'SCROLL\_%'
-                 AND e."metadata" LIKE '{%'
-                 AND (e."metadata"::jsonb ->> 'tabId') = tv."tabId"
-             ) AS "maxScroll"
-      FROM "BuyerTabView" tv
-      JOIN "BuyerSession" s ON s."id" = tv."sessionId"
-      WHERE s."pageId" = ${pageId}
-      GROUP BY tv."tabId"
+      WITH tv AS (
+        SELECT t."tabId",
+               MAX(t."tabName") AS "tabName",
+               SUM(t."duration")::bigint AS "duration",
+               SUM(t."viewCount")::bigint AS "viewCount"
+        FROM "BuyerTabView" t
+        JOIN "BuyerSession" s ON s."id" = t."sessionId"
+        WHERE s."pageId" = ${pageId}
+        GROUP BY t."tabId"
+      ),
+      -- One pass over the page's scroll events. tabId is pulled with a regex
+      -- (metadata is JSON.stringify output) instead of a ::jsonb cast, so a
+      -- malformed legacy row can never fail the whole page.
+      scroll AS (
+        SELECT substring(e."metadata" FROM '"tabId":"([^"]+)"') AS "tabId",
+               MAX(substring(e."type" FROM 8)::int) AS "maxScroll"
+        FROM "BuyerEvent" e
+        JOIN "BuyerSession" s ON s."id" = e."sessionId"
+        WHERE s."pageId" = ${pageId}
+          AND e."type" IN ('SCROLL_25', 'SCROLL_50', 'SCROLL_75', 'SCROLL_100')
+        GROUP BY 1
+      )
+      SELECT tv.*, scroll."maxScroll"
+      FROM tv
+      LEFT JOIN scroll ON scroll."tabId" = tv."tabId"
     `,
   ]);
 

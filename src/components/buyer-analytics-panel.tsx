@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useState, useEffect } from "react";
+import { Fragment, useState, useEffect, useRef } from "react";
 import {
   Users,
   Clock,
@@ -182,32 +182,44 @@ export function BuyerAnalyticsPanel({ pageId }: BuyerAnalyticsPanelProps) {
   const [range, setRange] = useState<Range>("30d");
   const [visitors, setVisitors] = useState<BuyerVisitorRow[]>([]);
   const [summary, setSummary] = useState<BuyerAnalyticsSummary | null>(null);
-  const [page, setPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [replaySessionId, setReplaySessionId] = useState<string | null>(null);
+  // Only the latest request may write state: switching range while "Load
+  // more" is in flight must not append another range's rows.
+  const requestSeq = useRef(0);
 
-  async function load(r: Range, nextPage = 1) {
-    const append = nextPage > 1;
+  async function load(r: Range, cursor: string | null = null) {
+    const seq = ++requestSeq.current;
+    const append = cursor !== null;
     if (append) setLoadingMore(true);
     else setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`/api/buyer/analytics/${pageId}?range=${r}&page=${nextPage}`);
+      const qs = new URLSearchParams({ range: r });
+      if (cursor) qs.set("cursor", cursor);
+      const res = await fetch(`/api/buyer/analytics/${pageId}?${qs.toString()}`);
       if (!res.ok) throw new Error(await res.text());
       const data = await res.json();
-      setVisitors((prev) => (append ? [...prev, ...data.visitors] : data.visitors));
+      if (seq !== requestSeq.current) return;
+      setVisitors((prev) => {
+        if (!append) return data.visitors;
+        const seen = new Set(prev.map((v) => v.visitorId));
+        return [...prev, ...data.visitors.filter((v: BuyerVisitorRow) => !seen.has(v.visitorId))];
+      });
       setSummary(data.summary ?? null);
-      setPage(data.pagination?.page ?? nextPage);
-      setTotalPages(data.pagination?.totalPages ?? 1);
+      setNextCursor(data.pagination?.nextCursor ?? null);
     } catch (e) {
+      if (seq !== requestSeq.current) return;
       setError(e instanceof Error ? e.message : "Failed to load");
     } finally {
-      setLoading(false);
-      setLoadingMore(false);
+      if (seq === requestSeq.current) {
+        setLoading(false);
+        setLoadingMore(false);
+      }
     }
   }
 
@@ -389,12 +401,12 @@ export function BuyerAnalyticsPanel({ pageId }: BuyerAnalyticsPanelProps) {
               })}
             </tbody>
           </table>
-          {page < totalPages && (
+          {nextCursor && (
             <div className="px-5 py-3 border-t border-border text-center">
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={() => load(range, page + 1)}
+                onClick={() => load(range, nextCursor)}
                 disabled={loadingMore}
               >
                 {loadingMore ? "Loading…" : "Load more visitors"}

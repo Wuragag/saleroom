@@ -1,5 +1,5 @@
 /**
- * GET /api/buyer/analytics/[pageId]?range=7d|30d|all&page=1&limit=50
+ * GET /api/buyer/analytics/[pageId]?range=7d|30d|all&limit=50&cursor=<lastSeenAt|id>
  *
  * Buyer analytics for a page. Access follows the central page ACL.
  *
@@ -13,11 +13,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
-import {
-  getIntentLabel,
-  isPricingTabName,
-  HIGH_INTENT_VISITOR_WHERE,
-} from "@/lib/engagement-score";
+import type { Prisma } from "@/generated/prisma";
+import { getIntentLabel, HIGH_INTENT_VISITOR_WHERE } from "@/lib/engagement-score";
 import { aggregateSections, type SectionScrollInput } from "@/lib/section-engagement";
 import { checkPageAccessFor } from "@/lib/team-auth";
 import { withErrorHandler } from "@/lib/api-error";
@@ -30,6 +27,15 @@ function getRangeDate(range: string): Date | null {
   if (range === "7d") return new Date(now - 7 * 24 * 60 * 60 * 1000);
   if (range === "30d") return new Date(now - 30 * 24 * 60 * 60 * 1000);
   return null; // "all"
+}
+
+function parseCursor(raw: string | null): { at: Date; id: string } | null {
+  if (!raw) return null;
+  const i = raw.lastIndexOf("|");
+  if (i <= 0) return null;
+  const at = new Date(raw.slice(0, i));
+  const id = raw.slice(i + 1);
+  return Number.isNaN(at.getTime()) || !id ? null : { at, id };
 }
 
 export const GET = withErrorHandler(async (
@@ -51,21 +57,36 @@ export const GET = withErrorHandler(async (
   const range = req.nextUrl.searchParams.get("range") ?? "30d";
   const sinceDate = getRangeDate(range);
 
-  const pageParam = Math.max(1, parseInt(req.nextUrl.searchParams.get("page") ?? "1", 10) || 1);
   const limit = Math.min(200, Math.max(1, parseInt(req.nextUrl.searchParams.get("limit") ?? "50", 10) || 50));
+  // Keyset pagination on (lastSeenAt, id): a live heartbeat moves a visitor
+  // to the top between requests, which made offset pages repeat one visitor
+  // and skip another. "cursor" = the last row's `${lastSeenAt}|${id}`.
+  const cursor = parseCursor(req.nextUrl.searchParams.get("cursor"));
 
-  const visitorWhere = {
+  const visitorWhere: Prisma.BuyerVisitorWhereInput = {
     pageId,
     ...(sinceDate ? { lastSeenAt: { gte: sinceDate } } : {}),
   };
   const sessionWhere = sinceDate ? { lastActiveAt: { gte: sinceDate } } : {};
+  const pageWhere: Prisma.BuyerVisitorWhereInput = cursor
+    ? {
+        AND: [
+          visitorWhere,
+          {
+            OR: [
+              { lastSeenAt: { lt: cursor.at } },
+              { lastSeenAt: cursor.at, id: { lt: cursor.id } },
+            ],
+          },
+        ],
+      }
+    : visitorWhere;
 
   const [visitors, totalVisitorCount, returningCount, highIntentCount, scoreAgg] =
     await Promise.all([
       prisma.buyerVisitor.findMany({
-        where: visitorWhere,
-        take: limit,
-        skip: (pageParam - 1) * limit,
+        where: pageWhere,
+        take: limit + 1,
         include: {
           contact: { select: { name: true, email: true } },
           sessions: {
@@ -82,25 +103,49 @@ export const GET = withErrorHandler(async (
             },
           },
         },
-        orderBy: { lastSeenAt: "desc" },
+        orderBy: [{ lastSeenAt: "desc" }, { id: "desc" }],
       }),
       prisma.buyerVisitor.count({ where: visitorWhere }),
-      prisma.buyerVisitor.count({ where: { ...visitorWhere, totalSessions: { gt: 1 } } }),
+      // Returning = came back during the range (a return-visit session in it),
+      // matching the per-row in-range session counts.
+      prisma.buyerVisitor.count({
+        where: { ...visitorWhere, sessions: { some: { ...sessionWhere, isReturn: true } } },
+      }),
       prisma.buyerVisitor.count({ where: { ...visitorWhere, ...HIGH_INTENT_VISITOR_WHERE } }),
       prisma.buyerVisitor.aggregate({ where: visitorWhere, _avg: { engagementScore: true } }),
     ]);
 
-  // Range totals per visitor over *all* their in-range sessions, not only the
-  // SESSIONS_PER_ROW listed ones.
-  const totals = visitors.length
-    ? await prisma.buyerSession.groupBy({
-        by: ["visitorId"],
-        where: { visitorId: { in: visitors.map((v) => v.id) }, ...sessionWhere },
-        _sum: { duration: true },
-        _count: { _all: true },
-      })
-    : [];
+  const hasMore = visitors.length > limit;
+  if (hasMore) visitors.length = limit;
+  const ids = visitors.map((v) => v.id);
+
+  const [totals, highIntentRows, pricingRows] = ids.length
+    ? await Promise.all([
+        // Range totals over *all* in-range sessions, not only the listed ones.
+        prisma.buyerSession.groupBy({
+          by: ["visitorId"],
+          where: { visitorId: { in: ids }, ...sessionWhere },
+          _sum: { duration: true },
+          _count: { _all: true },
+        }),
+        // Intent is a property of the visitor (all-time), decided by the same
+        // HIGH_INTENT_VISITOR_WHERE the summary count and every other surface use.
+        prisma.buyerVisitor.findMany({
+          where: { id: { in: ids }, ...HIGH_INTENT_VISITOR_WHERE },
+          select: { id: true },
+        }),
+        prisma.buyerVisitor.findMany({
+          where: {
+            id: { in: ids },
+            sessions: { some: { tabViews: { some: { tabName: { contains: "pric", mode: "insensitive" } } } } },
+          },
+          select: { id: true },
+        }),
+      ])
+    : [[], [], []];
   const totalsMap = new Map(totals.map((t) => [t.visitorId, t]));
+  const highIntentIds = new Set(highIntentRows.map((r) => r.id));
+  const pricingIds = new Set(pricingRows.map((r) => r.id));
 
   const rows = visitors.map((v) => {
     const t = totalsMap.get(v.id);
@@ -116,7 +161,7 @@ export const GET = withErrorHandler(async (
     const mostViewedTab =
       [...tabDurationMap.values()].sort((a, b) => b.duration - a.duration)[0]?.name ?? "—";
 
-    const pricingTabViewed = allTabViews.some((tv) => isPricingTabName(tv.tabName));
+    const pricingTabViewed = pricingIds.has(v.id);
 
     const sections = aggregateSections(
       v.sessions.map((s) => ({
@@ -149,7 +194,9 @@ export const GET = withErrorHandler(async (
       mostViewedTab,
       ctaClicked: v.ctaClicked,
       pricingTabViewed,
-      intent: getIntentLabel(v.engagementScore, v.ctaClicked, pricingTabViewed),
+      intent: highIntentIds.has(v.id)
+        ? ("High Intent" as const)
+        : getIntentLabel(v.engagementScore, false, false),
       contactName: v.contact?.name ?? null,
       contactEmail: v.contact?.email ?? null,
       sections,
@@ -171,10 +218,12 @@ export const GET = withErrorHandler(async (
     },
     visitors: rows,
     pagination: {
-      page: pageParam,
       limit,
       total: totalVisitorCount,
-      totalPages: Math.ceil(totalVisitorCount / limit),
+      nextCursor:
+        hasMore && rows.length
+          ? `${rows[rows.length - 1].lastSeenAt}|${rows[rows.length - 1].visitorId}`
+          : null,
     },
   });
 });

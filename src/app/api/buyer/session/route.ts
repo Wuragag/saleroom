@@ -12,7 +12,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { after } from "next/server";
-import { createHash } from "crypto";
+import { hashVisitorId } from "@/lib/visitor-hash";
 import { prisma } from "@/lib/prisma";
 import { rateLimit, getClientIp } from "@/lib/rate-limit";
 import { withErrorHandler } from "@/lib/api-error";
@@ -28,10 +28,6 @@ const limiter = rateLimit({ limit: 20, window: "60s" });
 
 // Throttle view-notification emails: max 5 per hour per page
 const notifyLimiter = rateLimit({ limit: 5, window: "1h", prefix: "notify" });
-
-function hashVisitorId(raw: string, pageId: string): string {
-  return createHash("sha256").update(`${raw}:${pageId}`).digest("hex");
-}
 
 export const POST = withErrorHandler(async (req: NextRequest) => {
   try {
@@ -138,8 +134,16 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
           where: { sessionId: recentSession.id },
           select: { tabId: true, tabName: true, duration: true, viewCount: true },
         });
-        // (Replay needs no resume state: every page load records its own stream.)
-        return { session: recentSession, visitor, isNew: false, tabViews };
+        // Current recorders give every page load its own stream and need no
+        // resume state. Browsers still running the pre-stream bundle write the
+        // legacy "" stream and must resume after its highest chunk — kept for
+        // one release so a deploy doesn't overwrite their earlier chunks.
+        const legacyMax = await tx.sessionRecording.aggregate({
+          where: { sessionId: recentSession.id, streamId: "" },
+          _max: { chunkIndex: true },
+        });
+        const recordingChunkCount = (legacyMax._max.chunkIndex ?? -1) + 1;
+        return { session: recentSession, visitor, isNew: false, tabViews, recordingChunkCount };
       }
 
       // New session
@@ -200,6 +204,7 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
             resumed: true,
             duration: result.session.duration,
             tabViews: result.tabViews ?? [],
+            recordingChunkCount: result.recordingChunkCount ?? 0, // legacy clients only
           }),
     });
   } catch (err: unknown) {
