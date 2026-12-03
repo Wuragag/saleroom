@@ -113,3 +113,87 @@ following `update` by unique id rejects objects (→ 500, no data impact).
 - [ ] `buyer/session/[sessionId]` PATCH writes `tabViews[].tabId` / `tabName`
   without type or length checks (parameterized, so not SQLi — but unbounded
   strings from an unauthenticated endpoint).
+
+## Authentication audit
+
+Static review. Items marked **(verified)** were re-checked by hand after the
+first pass; the rest are from the audit pass and not independently re-checked.
+
+### High
+
+- [ ] **A1. Account takeover via email change (verified).**
+  `src/app/api/account/profile/route.ts:42-67` changes the account email with
+  no current password and no confirmation of the new address. Anyone holding a
+  session (stolen cookie, an impersonating admin, a shared laptop) sets
+  `email: attacker@x`, then uses forgot-password → the reset link goes to the
+  attacker → permanent takeover, survives the original session ending.
+  Fix: require `currentPassword` for email changes and switch only after the new
+  address clicks a confirmation link; notify the old address.
+
+### Medium
+
+- [ ] **A2. No email verification anywhere (verified: no `emailVerified` in
+  schema).** The invite email-binding check can be satisfied by signing up as
+  (or changing your email to — A1) the invitee's address before they register.
+  Also allows pre-registering a victim's address.
+  Fix: `emailVerified`, required at invite accept and for email changes.
+- [ ] **A3. Password change/reset doesn't revoke sessions.** JWT is the default
+  30-day lifetime (`src/auth.ts:216`); the periodic check only confirms the user
+  row exists (`auth.ts:139-154`). Stolen sessions, API keys and OAuth refresh
+  tokens keep working after a reset.
+  Fix: `sessionVersion`/`passwordChangedAt` checked in the `jwt` callback; on
+  reset revoke OAuth tokens and offer to revoke API keys.
+- [ ] **A4. Impersonation is unrestricted and unaudited (target check
+  verified).** `admin/impersonate/[userId]/route.ts` never checks the target's
+  `isAdmin`, so admin A can act as admin B. Impersonated sessions are normal
+  30-day JWTs, can change email (A1) / mint API keys / approve OAuth apps, and
+  nothing is logged (no audit model).
+  Fix: refuse admin targets; ~1h expiry for impersonated sessions; block
+  email/password/API-key/OAuth actions when `impersonatedBy` is set; audit log.
+- [ ] **A5. Sign-in throttling is weak and enables lockout.** `auth.ts:10,71`:
+  5/min per email counts successes too, no backoff (~7,200 guesses/account/day
+  against an 8-char minimum). Anyone can keep a victim locked out by sending
+  junk attempts for their email.
+  Fix: count failures only, exponential backoff, per-account daily cap/CAPTCHA.
+- (MAP gate bypass — same as review item 2.)
+
+### Low
+
+- [ ] **A6. Open redirect after sign-in (verified).** `auth/signin/page.tsx:83`
+  accepts `callbackUrl=/\evil.com` (starts with `/`, not `//`);
+  `new URL("/\\evil.com", origin)` resolves to `https://evil.com/`, and the Next
+  app router hard-navigates external URLs. Phishing: a real Dealbeam sign-in
+  link that lands on an attacker page after login.
+  Fix: `new URL(raw, location.origin)` and require same origin.
+- [ ] A7. Sign-in timing reveals registered emails (unknown email skips bcrypt,
+  `auth.ts:78`); forgot-password awaits Resend only for real users. Fix: dummy
+  bcrypt compare; send mail in the background. (Signup/email-change 409s leak
+  existence anyway.)
+- [ ] A8. `account/password` current-password check has no rate limit.
+- [ ] A9. Password-reset and invite tokens stored in plaintext
+  (`forgot-password/route.ts:41`, `team/invite/route.ts:75`). Store SHA-256, as
+  API keys and OAuth already do.
+- [ ] A10. OAuth refresh-token reuse isn't treated as theft
+  (`oauth-server.ts:239-251`). On reuse of a rotated token, revoke the whole
+  user+client chain.
+- [ ] A11. Page-password cookie has no server-side expiry (HMAC of id+hash, no
+  timestamp) and is compared with `!==`. Add expiry to the MAC;
+  `timingSafeEqual`.
+- [ ] A12. Without `RESEND_API_KEY`, reset/invite links are written to logs
+  (`lib/email.ts:14`). Fail closed in production.
+- [ ] A13. IP limiters trust the first `X-Forwarded-For` entry (unverified —
+  safe only if the platform overwrites it; Vercel likely does).
+- Info: OAuth scopes are advisory — every token carries full user permissions.
+
+### Checked and sound
+
+bcrypt cost 12 (pages 10); consistent email normalization; JWT `isAdmin`/
+`teamId`/`plan` are UI-only, privileged checks re-read the DB; `update()`
+ignores client data. Impersonation tokens: HMAC + `timingSafeEqual`, 5-min
+expiry, atomic single use, minting admin re-checked. Reset tokens 256-bit, 1h,
+single use in the same transaction. Account delete needs password + "DELETE".
+API keys 160-bit, hashed, revocation immediate. OAuth: PKCE S256 required,
+exact redirect_uri, single-use codes with replay revocation, rotating hashed
+refresh tokens, constant-time client secrets, rate-limited DCR, DENY framing.
+Middleware gates all app routes; `/admin` also gated in its layout. No weak
+secret fallbacks.
