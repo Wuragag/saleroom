@@ -2,6 +2,8 @@ import { prisma } from "@/lib/prisma";
 import { auth } from "@/auth";
 import { notFound } from "next/navigation";
 import { APP_NAME } from "@/lib/constants";
+import { hashToken, isWellFormedToken } from "@/lib/auth-tokens";
+import { describeWorkspaceExit } from "@/lib/team-membership";
 import { AcceptInviteCard } from "./accept-invite-card";
 
 export default async function InvitePage({
@@ -10,9 +12,11 @@ export default async function InvitePage({
   params: Promise<{ token: string }>;
 }) {
   const { token } = await params;
+  if (!isWellFormedToken(token)) notFound();
 
+  // Only the token's hash is stored; the raw token lives only in the link.
   const invite = await prisma.teamInvite.findUnique({
-    where: { token },
+    where: { tokenHash: hashToken(token) },
     include: {
       team: { select: { name: true } },
       invitedBy: { select: { name: true } },
@@ -98,13 +102,25 @@ export default async function InvitePage({
     );
   }
 
-  // Signed in — show accept button
+  // Signed in — show what accepting does (verification state, and what
+  // happens to their current workspace) before the accept button.
+  const [user, workspaceExit] = await Promise.all([
+    prisma.user.findUnique({
+      where: { id: session.user.id },
+      select: { email: true, emailVerifiedAt: true },
+    }),
+    describeWorkspaceExit(prisma, session.user.id, invite.teamId),
+  ]);
+
   return (
     <main className="min-h-screen bg-background flex items-center justify-center p-4">
       <AcceptInviteCard
         token={token}
         teamName={invite.team.name}
         inviterName={invite.invitedBy.name}
+        emailMatches={user?.email === invite.email}
+        emailVerified={Boolean(user?.emailVerifiedAt)}
+        workspaceExit={workspaceExit}
       />
     </main>
   );

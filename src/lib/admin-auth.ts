@@ -24,7 +24,8 @@ export async function requireAdmin(): Promise<AdminAuthResult> {
     select: { isAdmin: true },
   });
 
-  if (!user?.isAdmin) {
+  // An impersonated session never acts as an admin, whoever it belongs to.
+  if (!user?.isAdmin || session.user.impersonatedBy) {
     return { authorized: false, reason: "forbidden" };
   }
 

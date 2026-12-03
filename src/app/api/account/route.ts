@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { withErrorHandler, safeJson } from "@/lib/api-error";
+import { refuseWhileImpersonating } from "@/lib/impersonation-guard";
 import { isDeletionConfirmed, planAccountDeletion } from "@/lib/account-deletion";
 import { getStripe } from "@/lib/stripe";
 import { rateLimit } from "@/lib/rate-limit";
@@ -55,6 +56,8 @@ export const DELETE = withErrorHandler(async (request: Request) => {
   if (!session?.user?.id) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  const refused = refuseWhileImpersonating(session);
+  if (refused) return refused;
   const userId = session.user.id;
   const { success } = await limiter.limit(userId);
   if (!success) {

@@ -7,6 +7,7 @@ import Link from "next/link";
 import { Loader2, Eye, EyeOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { AuthLayout } from "@/components/auth-layout";
+import { safeCallbackPath } from "@/lib/safe-redirect";
 
 // ── Quotes ────────────────────────────────────────────────────────────────────
 const QUOTES = [
@@ -78,9 +79,10 @@ function LoadingScreen() {
 function SignInForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  // Validate callbackUrl is a safe relative path (prevent open redirect)
-  const rawCallback = searchParams.get("callbackUrl") ?? "/";
-  const callbackUrl = rawCallback.startsWith("/") && !rawCallback.startsWith("//") ? rawCallback : "/";
+  // Only ever redirect to a path on this site (see safeCallbackPath for why a
+  // prefix check isn't enough: "/\evil.com" resolves off-site).
+  const callbackUrl = safeCallbackPath(searchParams.get("callbackUrl"));
+  const emailChanged = searchParams.get("emailChanged") === "1";
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -132,6 +134,14 @@ function SignInForm() {
       </p>
 
       <form onSubmit={handleSubmit} className="mt-7 space-y-4">
+        {emailChanged && !error && (
+          <div
+            role="status"
+            className="rounded-lg border border-border bg-success-subtle px-3 py-2.5 text-small text-success-subtle-foreground"
+          >
+            Your email was changed. Sign in with your new address.
+          </div>
+        )}
         {error && (
           <div
             id="signin-error"

@@ -4,50 +4,176 @@ import { APP_NAME, EMAIL_FROM } from "./constants";
 const FROM = EMAIL_FROM;
 const APP_URL = process.env.NEXTAUTH_URL ?? "http://localhost:3000";
 
-export async function sendPasswordResetEmail(
-  email: string,
-  token: string
-): Promise<void> {
-  const resetUrl = `${APP_URL}/auth/reset-password?token=${token}`;
+/**
+ * Escape text for interpolation into email HTML. Names, page titles and team
+ * names are user-controlled; unescaped, anyone could set their name to markup
+ * and have Dealbeam deliver it (a "shared a page" email is sent to arbitrary
+ * addresses), i.e. phishing content under our sending domain.
+ */
+export function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
 
-  // Dev fallback: log to console when no API key is configured
-  if (!process.env.RESEND_API_KEY) {
-    console.log(`\n[Password Reset — dev mode]\nEmail: ${email}\nLink: ${resetUrl}\n`);
-    return;
-  }
+/** Strip CR/LF so user text in a subject line can't break header framing. */
+function subjectSafe(value: string): string {
+  return value.replace(/[\r\n]+/g, " ").slice(0, 200);
+}
 
-  // Lazy-init so an empty key doesn't crash at module load time
-  const resend = new Resend(process.env.RESEND_API_KEY);
+interface EmailContent {
+  /** Already-escaped HTML for the heading. */
+  heading: string;
+  /** Already-escaped HTML for the body paragraph. */
+  body: string;
+  cta?: { url: string; label: string };
+  /** Already-escaped HTML for the small print. */
+  footer?: string;
+}
 
-  await resend.emails.send({
-    from: FROM,
-    to: email,
-    subject: `Reset your ${APP_NAME} password`,
-    html: `
+function layout({ heading, body, cta, footer }: EmailContent): string {
+  const button = cta
+    ? `
+      <a href="${escapeHtml(cta.url)}"
+         style="display:inline-block;background:#09090b;color:#fff;font-size:14px;font-weight:600;padding:10px 24px;border-radius:8px;text-decoration:none;">
+        ${escapeHtml(cta.label)}
+      </a>`
+    : "";
+  const small = footer
+    ? `
+      <p style="font-size:12px;color:#a1a1aa;margin:24px 0 0;line-height:1.5;">
+        ${footer}
+      </p>`
+    : "";
+  return `
 <!DOCTYPE html>
 <html>
   <body style="font-family:sans-serif;background:#f4f4f5;margin:0;padding:40px 16px;">
     <div style="max-width:420px;margin:0 auto;background:#fff;border:1px solid #e4e4e7;border-radius:16px;padding:32px;">
       <h1 style="font-size:20px;font-weight:700;margin:0 0 8px;color:#09090b;">
-        Reset your password
+        ${heading}
       </h1>
       <p style="font-size:14px;color:#71717a;margin:0 0 24px;line-height:1.5;">
-        Someone requested a password reset for your ${APP_NAME} account.
-        Click the button below to choose a new password. This link expires in
-        <strong>1 hour</strong>.
-      </p>
-      <a href="${resetUrl}"
-         style="display:inline-block;background:#09090b;color:#fff;font-size:14px;font-weight:600;padding:10px 24px;border-radius:8px;text-decoration:none;">
-        Reset password
-      </a>
-      <p style="font-size:12px;color:#a1a1aa;margin:24px 0 0;line-height:1.5;">
-        If you didn&apos;t request this, you can safely ignore this email.
-        Your password won&apos;t change until you click the link above.
-      </p>
+        ${body}
+      </p>${button}${small}
     </div>
   </body>
-</html>`,
-  });
+</html>`;
+}
+
+/**
+ * Send through Resend. Without RESEND_API_KEY:
+ *  - in development, log a summary (and the link, so flows can be tested);
+ *  - in production, fail closed. Links in these emails are credentials (reset,
+ *    invite, verification); writing them to logs would hand them to anyone
+ *    with log access, and silently "sending" nothing hides the misconfig.
+ */
+async function deliver(
+  kind: string,
+  to: string,
+  subject: string,
+  html: string,
+  link?: string
+): Promise<void> {
+  if (!process.env.RESEND_API_KEY) {
+    if (process.env.NODE_ENV === "production") {
+      throw new Error(`RESEND_API_KEY is not set; refusing to drop the ${kind} email`);
+    }
+    console.log(`\n[${kind} — dev mode]\nTo: ${to}\nSubject: ${subject}${link ? `\nLink: ${link}` : ""}\n`);
+    return;
+  }
+  // Lazy-init so an empty key doesn't crash at module load time
+  const resend = new Resend(process.env.RESEND_API_KEY);
+  await resend.emails.send({ from: FROM, to, subject: subjectSafe(subject), html });
+}
+
+export async function sendPasswordResetEmail(email: string, token: string): Promise<void> {
+  const resetUrl = `${APP_URL}/auth/reset-password?token=${encodeURIComponent(token)}`;
+  await deliver(
+    "Password Reset",
+    email,
+    `Reset your ${APP_NAME} password`,
+    layout({
+      heading: "Reset your password",
+      body: `Someone requested a password reset for your ${escapeHtml(APP_NAME)} account.
+        Click the button below to choose a new password. This link expires in
+        <strong>1 hour</strong>.`,
+      cta: { url: resetUrl, label: "Reset password" },
+      footer: `If you didn&#39;t request this, you can safely ignore this email.
+        Your password won&#39;t change until you click the link above.`,
+    }),
+    resetUrl
+  );
+}
+
+/**
+ * Confirm ownership of an address: at signup (`kind: "signup"`) or for an
+ * email change, where the link goes to the NEW address and the change only
+ * takes effect when it is clicked.
+ */
+export async function sendEmailVerificationEmail(
+  email: string,
+  token: string,
+  kind: "signup" | "change"
+): Promise<void> {
+  const url = `${APP_URL}/api/auth/verify-email?token=${encodeURIComponent(token)}`;
+  const isChange = kind === "change";
+  await deliver(
+    "Email Verification",
+    email,
+    isChange ? `Confirm your new ${APP_NAME} email` : `Confirm your ${APP_NAME} email`,
+    layout({
+      heading: isChange ? "Confirm your new email" : "Confirm your email",
+      body: isChange
+        ? `Someone asked to change the email on a ${escapeHtml(APP_NAME)} account to
+          <strong>${escapeHtml(email)}</strong>. The change only happens if you click
+          the button below. This link expires in <strong>24 hours</strong>.`
+        : `Confirm that <strong>${escapeHtml(email)}</strong> is your address to finish
+          setting up your ${escapeHtml(APP_NAME)} account. This link expires in
+          <strong>24 hours</strong>.`,
+      cta: { url, label: isChange ? "Confirm new email" : "Confirm email" },
+      footer: "If you didn&#39;t request this, you can safely ignore this email.",
+    }),
+    url
+  );
+}
+
+/** Heads-up to the OLD address when an email change is requested. */
+export async function sendEmailChangeNoticeEmail(
+  oldEmail: string,
+  newEmail: string
+): Promise<void> {
+  await deliver(
+    "Email Change Notice",
+    oldEmail,
+    `Your ${APP_NAME} email is being changed`,
+    layout({
+      heading: "Email change requested",
+      body: `Someone signed in to your ${escapeHtml(APP_NAME)} account asked to change its
+        email to <strong>${escapeHtml(newEmail)}</strong>. Nothing changes until that
+        address confirms.`,
+      footer: `If this wasn&#39;t you, reset your password right away — that signs out
+        every session — and contact support.`,
+    })
+  );
+}
+
+/** Heads-up after a password change or reset. */
+export async function sendPasswordChangedEmail(email: string): Promise<void> {
+  await deliver(
+    "Password Changed",
+    email,
+    `Your ${APP_NAME} password was changed`,
+    layout({
+      heading: "Your password was changed",
+      body: `The password for your ${escapeHtml(APP_NAME)} account was just changed, and
+        every other session was signed out.`,
+      footer: "If this wasn&#39;t you, reset your password right away and contact support.",
+    })
+  );
 }
 
 export async function sendSharePageEmail(
@@ -57,43 +183,21 @@ export async function sendSharePageEmail(
   senderName: string,
   recipientName?: string
 ): Promise<void> {
-  if (!process.env.RESEND_API_KEY) {
-    console.log(
-      `\n[Share Page — dev mode]\nEmail: ${email}\nPage: ${pageName}\nSender: ${senderName}\nLink: ${pageUrl}\n`
-    );
-    return;
-  }
-
-  const resend = new Resend(process.env.RESEND_API_KEY);
-  const greeting = recipientName ? `Hi ${recipientName},` : "Hi,";
-
-  await resend.emails.send({
-    from: FROM,
-    to: email,
-    subject: `${senderName} shared "${pageName}" with you`,
-    html: `
-<!DOCTYPE html>
-<html>
-  <body style="font-family:sans-serif;background:#f4f4f5;margin:0;padding:40px 16px;">
-    <div style="max-width:420px;margin:0 auto;background:#fff;border:1px solid #e4e4e7;border-radius:16px;padding:32px;">
-      <h1 style="font-size:20px;font-weight:700;margin:0 0 8px;color:#09090b;">
-        ${senderName} shared a page with you
-      </h1>
-      <p style="font-size:14px;color:#71717a;margin:0 0 24px;line-height:1.5;">
-        ${greeting} <strong>${senderName}</strong> shared
-        <strong>&ldquo;${pageName}&rdquo;</strong> with you on ${APP_NAME}.
-      </p>
-      <a href="${pageUrl}"
-         style="display:inline-block;background:#09090b;color:#fff;font-size:14px;font-weight:600;padding:10px 24px;border-radius:8px;text-decoration:none;">
-        View page
-      </a>
-      <p style="font-size:12px;color:#a1a1aa;margin:24px 0 0;line-height:1.5;">
-        This link is unique to you. If you weren&apos;t expecting this, you can safely ignore this email.
-      </p>
-    </div>
-  </body>
-</html>`,
-  });
+  const sender = escapeHtml(senderName);
+  const greeting = recipientName ? `Hi ${escapeHtml(recipientName)},` : "Hi,";
+  await deliver(
+    "Share Page",
+    email,
+    `${senderName} shared "${pageName}" with you`,
+    layout({
+      heading: `${sender} shared a page with you`,
+      body: `${greeting} <strong>${sender}</strong> shared
+        <strong>&ldquo;${escapeHtml(pageName)}&rdquo;</strong> with you on ${escapeHtml(APP_NAME)}.`,
+      cta: { url: pageUrl, label: "View page" },
+      footer: "This link is unique to you. If you weren&#39;t expecting this, you can safely ignore this email.",
+    }),
+    pageUrl
+  );
 }
 
 export async function sendTeamInviteEmail(
@@ -102,47 +206,22 @@ export async function sendTeamInviteEmail(
   teamName: string,
   inviterName: string
 ): Promise<void> {
-  const inviteUrl = `${APP_URL}/invite/${token}`;
-
-  // Dev fallback: log to console when no API key is configured
-  if (!process.env.RESEND_API_KEY) {
-    console.log(
-      `\n[Team Invite — dev mode]\nEmail: ${email}\nTeam: ${teamName}\nInvited by: ${inviterName}\nLink: ${inviteUrl}\n`
-    );
-    return;
-  }
-
-  const resend = new Resend(process.env.RESEND_API_KEY);
-
-  await resend.emails.send({
-    from: FROM,
-    to: email,
-    subject: `${inviterName} invited you to join ${teamName} on ${APP_NAME}`,
-    html: `
-<!DOCTYPE html>
-<html>
-  <body style="font-family:sans-serif;background:#f4f4f5;margin:0;padding:40px 16px;">
-    <div style="max-width:420px;margin:0 auto;background:#fff;border:1px solid #e4e4e7;border-radius:16px;padding:32px;">
-      <h1 style="font-size:20px;font-weight:700;margin:0 0 8px;color:#09090b;">
-        You&apos;re invited!
-      </h1>
-      <p style="font-size:14px;color:#71717a;margin:0 0 24px;line-height:1.5;">
-        <strong>${inviterName}</strong> invited you to join
-        <strong>${teamName}</strong> on ${APP_NAME}. Click the button below
+  const inviteUrl = `${APP_URL}/invite/${encodeURIComponent(token)}`;
+  await deliver(
+    "Team Invite",
+    email,
+    `${inviterName} invited you to join ${teamName} on ${APP_NAME}`,
+    layout({
+      heading: "You&#39;re invited!",
+      body: `<strong>${escapeHtml(inviterName)}</strong> invited you to join
+        <strong>${escapeHtml(teamName)}</strong> on ${escapeHtml(APP_NAME)}. Click the button below
         to accept the invitation. This link expires in
-        <strong>7 days</strong>.
-      </p>
-      <a href="${inviteUrl}"
-         style="display:inline-block;background:#09090b;color:#fff;font-size:14px;font-weight:600;padding:10px 24px;border-radius:8px;text-decoration:none;">
-        Accept invitation
-      </a>
-      <p style="font-size:12px;color:#a1a1aa;margin:24px 0 0;line-height:1.5;">
-        If you weren&apos;t expecting this invite, you can safely ignore this email.
-      </p>
-    </div>
-  </body>
-</html>`,
-  });
+        <strong>7 days</strong>.`,
+      cta: { url: inviteUrl, label: "Accept invitation" },
+      footer: "If you weren&#39;t expecting this invite, you can safely ignore this email.",
+    }),
+    inviteUrl
+  );
 }
 
 export async function sendViewNotificationEmail(
@@ -152,42 +231,18 @@ export async function sendViewNotificationEmail(
   isReturn: boolean
 ): Promise<void> {
   const visitorLabel = isReturn ? "A returning visitor" : "A new visitor";
-
-  if (!process.env.RESEND_API_KEY) {
-    console.log(
-      `\n[View Notification — dev mode]\nEmail: ${email}\nPage: ${pageTitle}\nVisitor: ${visitorLabel}\nAnalytics: ${analyticsUrl}\n`
-    );
-    return;
-  }
-
-  const resend = new Resend(process.env.RESEND_API_KEY);
-
-  await resend.emails.send({
-    from: FROM,
-    to: email,
-    subject: `${visitorLabel} is viewing "${pageTitle}"`,
-    html: `
-<!DOCTYPE html>
-<html>
-  <body style="font-family:sans-serif;background:#f4f4f5;margin:0;padding:40px 16px;">
-    <div style="max-width:420px;margin:0 auto;background:#fff;border:1px solid #e4e4e7;border-radius:16px;padding:32px;">
-      <h1 style="font-size:20px;font-weight:700;margin:0 0 8px;color:#09090b;">
-        ${visitorLabel} is on your page
-      </h1>
-      <p style="font-size:14px;color:#71717a;margin:0 0 24px;line-height:1.5;">
-        Someone just opened <strong>&ldquo;${pageTitle}&rdquo;</strong>.
-        Head to your analytics to see what they engage with.
-      </p>
-      <a href="${analyticsUrl}"
-         style="display:inline-block;background:#09090b;color:#fff;font-size:14px;font-weight:600;padding:10px 24px;border-radius:8px;text-decoration:none;">
-        View analytics
-      </a>
-      <p style="font-size:12px;color:#a1a1aa;margin:24px 0 0;line-height:1.5;">
-        You&apos;re receiving this because view notifications are enabled for this
-        page. Turn them off in the page&apos;s share settings.
-      </p>
-    </div>
-  </body>
-</html>`,
-  });
+  await deliver(
+    "View Notification",
+    email,
+    `${visitorLabel} is viewing "${pageTitle}"`,
+    layout({
+      heading: `${visitorLabel} is on your page`,
+      body: `Someone just opened <strong>&ldquo;${escapeHtml(pageTitle)}&rdquo;</strong>.
+        Head to your analytics to see what they engage with.`,
+      cta: { url: analyticsUrl, label: "View analytics" },
+      footer: `You&#39;re receiving this because view notifications are enabled for this
+        page. Turn them off in the page&#39;s share settings.`,
+    }),
+    analyticsUrl
+  );
 }

@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/admin-auth";
-import { withErrorHandler } from "@/lib/api-error";
+import { recordAudit } from "@/lib/audit-log";
+import { withErrorHandler, safeJson } from "@/lib/api-error";
 
 export const POST = withErrorHandler(async (
   request: Request,
@@ -14,10 +15,10 @@ export const POST = withErrorHandler(async (
   }
 
   const { id } = await params;
-  const body = await request.json();
-  const { password } = body as { password: string };
+  const body = (await safeJson<{ password?: unknown }>(request)) ?? {};
+  const password = typeof body.password === "string" ? body.password : "";
 
-  if (!password || password.length < 8) {
+  if (password.length < 8 || password.length > 200) {
     return NextResponse.json(
       { error: "Password must be at least 8 characters" },
       { status: 400 }
@@ -34,9 +35,24 @@ export const POST = withErrorHandler(async (
   }
 
   const hashed = await bcrypt.hash(password, 12);
-  await prisma.user.update({
-    where: { id },
-    data: { password: hashed },
+  // Same effect as a self-service reset: every existing session and OAuth
+  // grant of the account stops working.
+  await prisma.$transaction([
+    prisma.user.update({
+      where: { id },
+      data: { password: hashed, sessionVersion: { increment: 1 } },
+    }),
+    prisma.oAuthToken.updateMany({
+      where: { userId: id, revokedAt: null },
+      data: { revokedAt: new Date() },
+    }),
+  ]);
+
+  await recordAudit({
+    actorId: auth.session!.user.id,
+    actorEmail: auth.session!.user.email,
+    action: "admin.password_reset",
+    targetUserId: id,
   });
 
   return NextResponse.json({ ok: true });

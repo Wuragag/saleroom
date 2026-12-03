@@ -9,6 +9,7 @@ import {
 } from "@/lib/api-keys";
 import { withResourceLock } from "@/lib/plan-limits";
 import { withErrorHandler, safeJson } from "@/lib/api-error";
+import { refuseWhileImpersonating } from "@/lib/impersonation-guard";
 import { cleanString } from "@/lib/validation";
 
 const KEY_SELECT = {
@@ -42,6 +43,8 @@ export const POST = withErrorHandler(async (request: Request) => {
   if (!session?.user?.id) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  const refused = refuseWhileImpersonating(session);
+  if (refused) return refused;
 
   const body = (await safeJson<{ name?: unknown }>(request)) ?? {};
   const name = cleanString(body.name, API_KEY_NAME_MAX);

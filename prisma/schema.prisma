@@ -54,51 +54,58 @@ enum DealStatus {
 // ──── Models ────
 
 model User {
-  id                  String       @id @default(cuid())
-  name                String
-  lastName            String       @default("")
-  email               String       @unique
-  password            String?
-  avatarUrl           String       @default("")
-  role                String?
-  onboardingCompleted Boolean      @default(false)
-  hasSeenTour         Boolean      @default(false)
-  company             String       @default("")
-  isAdmin             Boolean      @default(false)
-  pages               Page[]
-  teamMemberships     TeamMember[]
-  sentInvites         TeamInvite[] @relation("InvitedBy")
-  lockedPages         Page[]       @relation("LockedBy")
-  syncedBlocks        SyncedBlock[]
-  ownedDeals          Deal[]       @relation("DealOwner")
-  pipelineStages      PipelineStage[]
-  dealComments        DealComment[]
-  companies           Company[]
-  contacts            Contact[]
-  apiKeys             ApiKey[]
-  oauthCodes          OAuthAuthorizationCode[]
-  oauthTokens         OAuthToken[]
-  createdAt           DateTime     @default(now())
-  updatedAt           DateTime     @updatedAt
+  id                      String                   @id @default(cuid())
+  name                    String
+  lastName                String                   @default("")
+  email                   String                   @unique
+  password                String?
+  avatarUrl               String                   @default("")
+  role                    String?
+  onboardingCompleted     Boolean                  @default(false)
+  hasSeenTour             Boolean                  @default(false)
+  company                 String                   @default("")
+  isAdmin                 Boolean                  @default(false)
+  /// When the user proved they own `email` (null = never verified). Required
+  /// to accept a team invite, which is bound to the invited address.
+  emailVerifiedAt         DateTime?
+  /// Bumped on password change/reset and email change; JWTs carry the value
+  /// they were issued with and stop working once it no longer matches.
+  sessionVersion          Int                      @default(0)
+  emailVerificationTokens EmailVerificationToken[]
+  pages                   Page[]
+  teamMemberships         TeamMember[]
+  sentInvites             TeamInvite[]             @relation("InvitedBy")
+  lockedPages             Page[]                   @relation("LockedBy")
+  syncedBlocks            SyncedBlock[]
+  ownedDeals              Deal[]                   @relation("DealOwner")
+  pipelineStages          PipelineStage[]
+  dealComments            DealComment[]
+  companies               Company[]
+  contacts                Contact[]
+  apiKeys                 ApiKey[]
+  oauthCodes              OAuthAuthorizationCode[]
+  oauthTokens             OAuthToken[]
+  createdAt               DateTime                 @default(now())
+  updatedAt               DateTime                 @updatedAt
 }
 
 model Team {
-  id           String        @id @default(cuid())
-  name         String
-  members      TeamMember[]
-  invites      TeamInvite[]
-  pages        Page[]
-  syncedBlocks SyncedBlock[]
-  templates    Template[]
-  deals        Deal[]
+  id             String          @id @default(cuid())
+  name           String
+  members        TeamMember[]
+  invites        TeamInvite[]
+  pages          Page[]
+  syncedBlocks   SyncedBlock[]
+  templates      Template[]
+  deals          Deal[]
   pipelineStages PipelineStage[]
-  companies    Company[]
-  contacts     Contact[]
-  subscription Subscription?
-  aiCredits    TeamAiCredits?
-  brandKit     BrandKit?
-  createdAt    DateTime      @default(now())
-  updatedAt    DateTime      @updatedAt
+  companies      Company[]
+  contacts       Contact[]
+  subscription   Subscription?
+  aiCredits      TeamAiCredits?
+  brandKit       BrandKit?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
 }
 
 // Team brand kit — the brand styles every NEW page starts from (and the
@@ -175,7 +182,8 @@ model TeamInvite {
   email       String
   teamId      String
   team        Team         @relation(fields: [teamId], references: [id], onDelete: Cascade)
-  token       String       @unique
+  /// SHA-256 (hex) of the token in the invite link — never the token itself.
+  tokenHash   String       @unique
   invitedById String
   invitedBy   User         @relation("InvitedBy", fields: [invitedById], references: [id], onDelete: Cascade)
   status      InviteStatus @default(PENDING)
@@ -187,55 +195,55 @@ model TeamInvite {
 }
 
 model Page {
-  id            String         @id @default(cuid())
-  title         String         @default("Untitled Page")
-  slug          String         @unique
-  content       String         @default("{}")
-  published     Boolean        @default(false)
-  notifyOnView  Boolean        @default(false)
-  recordingEnabled Boolean     @default(false)
-  userId        String
-  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
-  teamId        String?
-  team          Team?          @relation(fields: [teamId], references: [id], onDelete: SetNull)
-  visibility    PageVisibility @default(TEAM)
-  lockedById    String?
-  lockedBy      User?          @relation("LockedBy", fields: [lockedById], references: [id], onDelete: SetNull)
+  id               String            @id @default(cuid())
+  title            String            @default("Untitled Page")
+  slug             String            @unique
+  content          String            @default("{}")
+  published        Boolean           @default(false)
+  notifyOnView     Boolean           @default(false)
+  recordingEnabled Boolean           @default(false)
+  userId           String
+  user             User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  teamId           String?
+  team             Team?             @relation(fields: [teamId], references: [id], onDelete: SetNull)
+  visibility       PageVisibility    @default(TEAM)
+  lockedById       String?
+  lockedBy         User?             @relation("LockedBy", fields: [lockedById], references: [id], onDelete: SetNull)
   // Optional link to a Deal (many rooms may share one deal). SetNull so
   // deleting a deal never breaks its rooms.
-  dealId        String?
-  deal          Deal?          @relation(fields: [dealId], references: [id], onDelete: SetNull)
-  tabs          Tab[]
-  views         PageView[]
-  events        PageEvent[]
-  submissions   FormSubmission[]
-  buyerVisitors BuyerVisitor[]
-  contacts     PageContact[]
-  requireEmail Boolean        @default(false)
+  dealId           String?
+  deal             Deal?             @relation(fields: [dealId], references: [id], onDelete: SetNull)
+  tabs             Tab[]
+  views            PageView[]
+  events           PageEvent[]
+  submissions      FormSubmission[]
+  buyerVisitors    BuyerVisitor[]
+  contacts         PageContact[]
+  requireEmail     Boolean           @default(false)
   mutualActionPlan MutualActionPlan?
-  font          String         @default("inter")
-  headingFont   String         @default("") // "" = follow body font
-  accentColor   String         @default("slate")
-  layoutWidth   String         @default("default")
-  background    String         @default("white")
-  tabPlacement  String         @default("top")
-  logoUrl       String         @default("")
-  coverImage    String         @default("")
-  coverLayout   String         @default("standard") // standard | overlay (title on cover)
-  coverHeight   String         @default("default")  // compact | default | tall
-  heroLayout    String         @default("left")     // left | centered | compact
-  eyebrow       String         @default("") // small label above the hero title
-  subtitle      String         @default("") // hero subtitle under the title
-  themeRadius   String         @default("default") // sharp | default | soft
-  themeDepth    String         @default("default") // flat | default | elevated
-  links         String         @default("[]")
-  password      String?
-  tags          String         @default("[]")
-  importStatus  String?        // null = normal, "processing", "complete", "error"
-  importError   String?        // error message if importStatus = "error"
-  importText    String?        // raw extracted text for background AI processing
-  createdAt     DateTime       @default(now())
-  updatedAt     DateTime       @updatedAt
+  font             String            @default("inter")
+  headingFont      String            @default("") // "" = follow body font
+  accentColor      String            @default("slate")
+  layoutWidth      String            @default("default")
+  background       String            @default("white")
+  tabPlacement     String            @default("top")
+  logoUrl          String            @default("")
+  coverImage       String            @default("")
+  coverLayout      String            @default("standard") // standard | overlay (title on cover)
+  coverHeight      String            @default("default") // compact | default | tall
+  heroLayout       String            @default("left") // left | centered | compact
+  eyebrow          String            @default("") // small label above the hero title
+  subtitle         String            @default("") // hero subtitle under the title
+  themeRadius      String            @default("default") // sharp | default | soft
+  themeDepth       String            @default("default") // flat | default | elevated
+  links            String            @default("[]")
+  password         String?
+  tags             String            @default("[]")
+  importStatus     String? // null = normal, "processing", "complete", "error"
+  importError      String? // error message if importStatus = "error"
+  importText       String? // raw extracted text for background AI processing
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
 
   @@index([teamId])
   @@index([userId])
@@ -319,11 +327,43 @@ model UsedImpersonationToken {
 model PasswordResetToken {
   id        String   @id @default(cuid())
   email     String
-  token     String   @unique
+  /// SHA-256 (hex) of the token mailed to the user — never the token itself.
+  tokenHash String   @unique
   expiresAt DateTime
   createdAt DateTime @default(now())
 
   @@index([email])
+}
+
+/// Proof-of-ownership link for an email address: confirms the address at
+/// signup, and is the only way an email change takes effect (`email` is the
+/// address being confirmed). Only the token's SHA-256 is stored.
+model EmailVerificationToken {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  email     String
+  tokenHash String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+/// Append-only record of privileged actions (impersonation, admin changes).
+/// Deliberately no foreign keys: entries must outlive the users they name.
+model AuditLog {
+  id           String   @id @default(cuid())
+  actorId      String
+  actorEmail   String   @default("")
+  action       String
+  targetUserId String?
+  meta         String   @default("{}")
+  createdAt    DateTime @default(now())
+
+  @@index([actorId, createdAt])
+  @@index([targetUserId, createdAt])
+  @@index([createdAt])
 }
 
 /// OAuth 2.1 client (RFC 7591 dynamic registration) — the record behind a
@@ -577,15 +617,15 @@ model BuyerVisitor {
 }
 
 model BuyerSession {
-  id              String         @id @default(cuid())
+  id              String             @id @default(cuid())
   visitorId       String
-  visitor         BuyerVisitor   @relation(fields: [visitorId], references: [id], onDelete: Cascade)
+  visitor         BuyerVisitor       @relation(fields: [visitorId], references: [id], onDelete: Cascade)
   pageId          String
-  startedAt       DateTime       @default(now())
-  lastActiveAt    DateTime       @default(now())
-  duration        Int            @default(0)
-  engagementScore Int            @default(0)
-  isReturn        Boolean        @default(false)
+  startedAt       DateTime           @default(now())
+  lastActiveAt    DateTime           @default(now())
+  duration        Int                @default(0)
+  engagementScore Int                @default(0)
+  isReturn        Boolean            @default(false)
   tabViews        BuyerTabView[]
   events          BuyerEvent[]
   recordings      SessionRecording[]
@@ -600,7 +640,7 @@ model SessionRecording {
   sessionId  String
   session    BuyerSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
   chunkIndex Int
-  data       String       // JSON-encoded rrweb events for this chunk
+  data       String // JSON-encoded rrweb events for this chunk
   eventCount Int          @default(0)
   createdAt  DateTime     @default(now())
 
@@ -647,17 +687,17 @@ model MutualActionPlan {
 }
 
 model MapItem {
-  id        String            @id @default(cuid())
+  id        String           @id @default(cuid())
   mapId     String
-  map       MutualActionPlan  @relation(fields: [mapId], references: [id], onDelete: Cascade)
+  map       MutualActionPlan @relation(fields: [mapId], references: [id], onDelete: Cascade)
   title     String
-  ownerType String            @default("seller")
-  ownerName String            @default("")
+  ownerType String           @default("seller")
+  ownerName String           @default("")
   dueDate   DateTime?
-  completed Boolean           @default(false)
-  order     Int               @default(0)
-  createdAt DateTime          @default(now())
-  updatedAt DateTime          @updatedAt
+  completed Boolean          @default(false)
+  order     Int              @default(0)
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
 
   @@index([mapId, order])
 }

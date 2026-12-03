@@ -225,6 +225,20 @@ export async function exchangeAuthorizationCode(
   return issueTokens(row.clientId, row.userId, row.scope);
 }
 
+/**
+ * A refresh token that was already rotated out came back. Only one party
+ * should ever hold the current token, so this means it was copied: whoever
+ * presented the old one first may hold a live chain. Per OAuth 2.0 Security
+ * BCP (refresh token reuse detection), revoke every token of this grant
+ * (user + client); the user reconnects the app.
+ */
+async function revokeGrantOnReuse(clientId: string, userId: string): Promise<void> {
+  await prisma.oAuthToken.updateMany({
+    where: { clientId, userId, revokedAt: null },
+    data: { revokedAt: new Date() },
+  });
+}
+
 /** refresh_token grant — rotates: the presented token's row is revoked. */
 export async function refreshAccessToken(
   refreshToken: string,
@@ -236,7 +250,11 @@ export async function refreshAccessToken(
   const row = await prisma.oAuthToken.findUnique({
     where: { refreshTokenHash: hashToken(refreshToken) },
   });
-  if (!row || row.clientId !== clientId || row.revokedAt) {
+  if (!row || row.clientId !== clientId) {
+    return { error: "invalid_grant", description: "Invalid refresh token" };
+  }
+  if (row.revokedAt) {
+    await revokeGrantOnReuse(row.clientId, row.userId);
     return { error: "invalid_grant", description: "Invalid refresh token" };
   }
   if (!row.refreshExpiresAt || row.refreshExpiresAt.getTime() < Date.now()) {
@@ -247,6 +265,8 @@ export async function refreshAccessToken(
     data: { revokedAt: new Date() },
   });
   if (rotated.count === 0) {
+    // Lost a race with another use of the same token — also a reuse.
+    await revokeGrantOnReuse(row.clientId, row.userId);
     return { error: "invalid_grant", description: "Invalid refresh token" };
   }
   return issueTokens(row.clientId, row.userId, row.scope, row.grantedAt);

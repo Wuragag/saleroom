@@ -4,6 +4,8 @@ import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { getTeamPlan, PLAN_LIMITS } from "@/lib/plan-limits";
 import { verifyImpersonateToken } from "@/lib/impersonation";
+import { IMPERSONATION_SESSION_TTL_MS } from "@/lib/impersonation-guard";
+import { recordAudit } from "@/lib/audit-log";
 import { rateLimit, getClientIp } from "@/lib/rate-limit";
 
 // Sign-in throttling counts FAILED attempts only (a correct password never
@@ -15,6 +17,12 @@ import { rateLimit, getClientIp } from "@/lib/rate-limit";
 const signInFailuresAcctIp = rateLimit({ limit: 5, window: "15m", prefix: "signin-fail-acct-ip" });
 const signInFailuresAcctHour = rateLimit({ limit: 20, window: "1h", prefix: "signin-fail-acct-h" });
 const signInFailuresAcctDay = rateLimit({ limit: 50, window: "1d", prefix: "signin-fail-acct-d" });
+
+// How often a live session re-checks the database: that the user still
+// exists, that its sessionVersion still matches (a password change/reset or
+// email change bumps it, revoking every other session), and for impersonated
+// sessions that the impersonating admin is still an admin.
+const SESSION_RECHECK_MS = 5 * 60 * 1000;
 
 // Compared against when the email has no account, so a miss costs the same
 // bcrypt time as a wrong password and response timing can't enumerate users.
@@ -55,8 +63,17 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
             }),
           ]);
           if (!target || !admin) return null;
-          // The minting user must still be an admin at consume time.
-          if (!admin.isAdmin) return null;
+          // The minting user must still be an admin at consume time, and an
+          // admin account can never be impersonated (that would let one admin
+          // act as another, with the other's admin rights).
+          if (!admin.isAdmin || target.isAdmin) return null;
+
+          await recordAudit({
+            actorId: admin.id,
+            actorEmail: admin.email,
+            action: "impersonation.session_started",
+            targetUserId: target.id,
+          });
 
           return {
             id: target.id,
@@ -64,11 +81,9 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
             name: target.name,
             image: target.avatarUrl || null,
             onboardingCompleted: target.onboardingCompleted,
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            sessionVersion: target.sessionVersion,
             impersonatedBy: admin.id,
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
             impersonatedByName: admin.name,
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
             impersonatedByEmail: admin.email,
           };
         }
@@ -110,6 +125,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           name: user.name,
           image: user.avatarUrl || null,
           onboardingCompleted: user.onboardingCompleted,
+          sessionVersion: user.sessionVersion,
         };
       },
     }),
@@ -121,6 +137,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         token.image = user.image;
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         token.onboardingCompleted = (user as any).onboardingCompleted ?? false;
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        token.sessionVersion = (user as any).sessionVersion ?? 0;
 
         // Fetch team membership (deterministic: earliest joined)
         const membership = await prisma.teamMember.findFirst({
@@ -155,20 +173,35 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           token.impersonatedBy = u.impersonatedBy;
           token.impersonatedByName = u.impersonatedByName;
           token.impersonatedByEmail = u.impersonatedByEmail;
+          // Impersonation is short-lived whatever the JWT's own lifetime.
+          token.impersonationExpiresAt = Date.now() + IMPERSONATION_SESSION_TTL_MS;
         }
       }
-      // Deleted (or otherwise vanished) accounts must not keep working on
-      // other devices for the remaining life of a 30-day JWT: re-check that
-      // the user row still exists at most every 10 minutes and, if not,
-      // return null so Auth.js invalidates the session.
       const now = Date.now();
+      if (
+        token.impersonatedBy &&
+        (typeof token.impersonationExpiresAt !== "number" || now > token.impersonationExpiresAt)
+      ) {
+        return null;
+      }
+      // A 30-day JWT must not outlive what it was issued for: re-check the
+      // DB at most every SESSION_RECHECK_MS and, on any mismatch, return null
+      // so Auth.js invalidates the session.
       const verifiedAt = typeof token.verifiedAt === "number" ? token.verifiedAt : 0;
-      if (token.id && !user && now - verifiedAt > 10 * 60 * 1000) {
-        const exists = await prisma.user.findUnique({
+      if (token.id && !user && now - verifiedAt > SESSION_RECHECK_MS) {
+        const current = await prisma.user.findUnique({
           where: { id: token.id as string },
-          select: { id: true },
+          select: { sessionVersion: true },
         });
-        if (!exists) return null;
+        // Deleted account, or a password/email change since this was issued.
+        if (!current || current.sessionVersion !== (token.sessionVersion ?? 0)) return null;
+        if (token.impersonatedBy) {
+          const admin = await prisma.user.findUnique({
+            where: { id: token.impersonatedBy as string },
+            select: { isAdmin: true },
+          });
+          if (!admin?.isAdmin) return null;
+        }
         token.verifiedAt = now;
       } else if (user) {
         token.verifiedAt = now;

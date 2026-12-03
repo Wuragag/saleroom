@@ -2,18 +2,33 @@ import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
-import { withErrorHandler } from "@/lib/api-error";
+import { withErrorHandler, safeJson } from "@/lib/api-error";
+import { rateLimit } from "@/lib/rate-limit";
+import { refuseWhileImpersonating } from "@/lib/impersonation-guard";
+import { sendPasswordChangedEmail } from "@/lib/email";
 
+// Failed current-password checks per user: a stolen session must not be a
+// free oracle for guessing the account password.
+const passwordCheckLimiter = rateLimit({ limit: 5, window: "15m", prefix: "account-password-check" });
+
+/**
+ * PUT /api/account/password — { currentPassword, newPassword }
+ *
+ * Bumps sessionVersion, which signs out every other session of the account.
+ * The client re-signs-in with the new password to keep its own session.
+ */
 export const PUT = withErrorHandler(async (request: Request) => {
   const session = await auth();
   if (!session?.user?.id) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  const refused = refuseWhileImpersonating(session);
+  if (refused) return refused;
+  const userId = session.user.id;
 
-  const { currentPassword, newPassword } = (await request.json()) as {
-    currentPassword: string;
-    newPassword: string;
-  };
+  const body = await safeJson<{ currentPassword?: unknown; newPassword?: unknown }>(request);
+  const currentPassword = typeof body?.currentPassword === "string" ? body.currentPassword : "";
+  const newPassword = typeof body?.newPassword === "string" ? body.newPassword : "";
 
   if (!currentPassword || !newPassword) {
     return NextResponse.json(
@@ -22,16 +37,24 @@ export const PUT = withErrorHandler(async (request: Request) => {
     );
   }
 
-  if (newPassword.length < 8) {
+  if (newPassword.length < 8 || newPassword.length > 200) {
     return NextResponse.json(
       { error: "New password must be at least 8 characters" },
       { status: 400 }
     );
   }
 
+  const { success } = await passwordCheckLimiter.check(userId);
+  if (!success) {
+    return NextResponse.json(
+      { error: "Too many attempts. Try again later." },
+      { status: 429 }
+    );
+  }
+
   const user = await prisma.user.findUnique({
-    where: { id: session.user.id },
-    select: { password: true },
+    where: { id: userId },
+    select: { password: true, email: true },
   });
 
   if (!user?.password) {
@@ -43,6 +66,7 @@ export const PUT = withErrorHandler(async (request: Request) => {
 
   const valid = await bcrypt.compare(currentPassword, user.password);
   if (!valid) {
+    await passwordCheckLimiter.limit(userId);
     return NextResponse.json(
       { error: "Current password is incorrect" },
       { status: 400 }
@@ -51,9 +75,15 @@ export const PUT = withErrorHandler(async (request: Request) => {
 
   const hashed = await bcrypt.hash(newPassword, 12);
   await prisma.user.update({
-    where: { id: session.user.id },
-    data: { password: hashed },
+    where: { id: userId },
+    data: { password: hashed, sessionVersion: { increment: 1 } },
   });
 
-  return NextResponse.json({ ok: true });
+  try {
+    await sendPasswordChangedEmail(user.email);
+  } catch (err) {
+    console.error("[account/password] notice email failed", err);
+  }
+
+  return NextResponse.json({ ok: true, reauthenticate: true });
 });

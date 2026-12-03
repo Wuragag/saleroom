@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { withErrorHandler, safeJson } from "@/lib/api-error";
+import { refuseWhileImpersonating } from "@/lib/impersonation-guard";
 import { getClientIp } from "@/lib/rate-limit";
 import { buildRedirect, validateAuthorizeRequest, MCP_PATH, type AuthorizeParams } from "@/lib/oauth";
 import { getClient, issueAuthorizationCode } from "@/lib/oauth-server";
@@ -24,6 +25,8 @@ export const POST = withErrorHandler(async (request: Request) => {
   if (!session?.user?.id) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  const refused = refuseWhileImpersonating(session);
+  if (refused) return refused;
   const { success } = await authorizeLimiter.limit(`authorize:${getClientIp(request)}`);
   if (!success) {
     return NextResponse.json({ error: "Too many requests" }, { status: 429 });
