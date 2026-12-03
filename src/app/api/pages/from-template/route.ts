@@ -48,6 +48,7 @@ export const POST = withErrorHandler(async (request: Request) => {
   const tabs = JSON.parse(template.tabs) as Array<{
     label: string;
     content: Record<string, unknown>;
+    isPricing?: boolean;
   }>;
 
   // Atomic plan-limit enforcement (page cap + per-page tab cap — a FREE plan
@@ -60,7 +61,11 @@ export const POST = withErrorHandler(async (request: Request) => {
       teamId,
       title: templatePageTitle(template.name),
       slugSeed: template.name,
-      tabs: tabs.map((tab) => ({ name: tab.label, content: tab.content })),
+      tabs: tabs.map((tab) => ({
+        name: tab.label,
+        content: tab.content,
+        isPricing: typeof tab.isPricing === "boolean" ? tab.isPricing : null,
+      })),
     });
   } catch (err) {
     if (err instanceof SlugCollisionError) {

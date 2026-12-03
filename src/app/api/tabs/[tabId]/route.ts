@@ -1,8 +1,9 @@
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { checkPageAccess } from "@/lib/team-auth";
 import { withErrorHandler, safeJson } from "@/lib/api-error";
+import { rescorePage } from "@/lib/buyer-engagement";
 
 export const PUT = withErrorHandler(async (
   request: Request,
@@ -62,6 +63,22 @@ export const PUT = withErrorHandler(async (
     revalidatePath(`/p/${existingTab.page.slug}`);
   }
 
+  // Which tab is "pricing" changed (explicit flag, or a rename the name
+  // heuristic sees): relabel the page's existing buyers, not only new ones.
+  const pricingChanged =
+    (updateData.isPricing !== undefined && updateData.isPricing !== existingTab.isPricing) ||
+    (updateData.name !== undefined && updateData.name !== existingTab.name && tab.isPricing === null);
+  if (pricingChanged) {
+    const pageId = existingTab.pageId;
+    after(async () => {
+      try {
+        await rescorePage(pageId);
+      } catch (err) {
+        console.error("[tabs rescore]", err);
+      }
+    });
+  }
+
   return NextResponse.json(tab);
 });
 
@@ -112,6 +129,19 @@ export const DELETE = withErrorHandler(async (
       );
     }
     throw err; // re-throw unexpected errors
+  }
+
+  // An explicit pricing choice dies with the tab (its views fall back to the
+  // name heuristic) — relabel existing buyers accordingly.
+  if (tab.isPricing !== null) {
+    const pageId = tab.pageId;
+    after(async () => {
+      try {
+        await rescorePage(pageId);
+      } catch (err) {
+        console.error("[tabs rescore]", err);
+      }
+    });
   }
 
   return new NextResponse(null, { status: 204 });

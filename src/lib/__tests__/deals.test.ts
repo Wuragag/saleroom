@@ -176,6 +176,16 @@ describe("filterDeals", () => {
     ]);
   });
 
+  it("filters the Cooling bucket", () => {
+    const cooling = deal({
+      id: "cooling",
+      engagement: { lastActivityAt: daysFromNow(-20), intent: "Cooling", topScore: 60 },
+    });
+    expect(
+      filterDeals([...all, cooling], { warmth: "cooling" }, NOW).map((d) => d.id)
+    ).toEqual(["cooling"]);
+  });
+
   it("filters by close date: overdue, due-soon (includes overdue), no date", () => {
     expect(filterDeals(all, { closeDate: "overdue" }, NOW).map((d) => d.id)).toEqual([
       "cold",

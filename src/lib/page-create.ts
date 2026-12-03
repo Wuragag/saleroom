@@ -57,6 +57,8 @@ export interface NewTabInput {
   name: string;
   /** Tiptap doc JSON (already sanitized by the caller). */
   content: Record<string, unknown>;
+  /** Explicit pricing-tab choice carried over from a template; null = infer */
+  isPricing?: boolean | null;
 }
 
 export interface CreatePageInput {
@@ -123,6 +125,7 @@ export async function createPageWithTabs(input: CreatePageInput) {
         name: tab.name,
         order: i,
         content: JSON.stringify(tab.content),
+        isPricing: typeof tab.isPricing === "boolean" ? tab.isPricing : null,
         pageId: created.id,
       })),
     });

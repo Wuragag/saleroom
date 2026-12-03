@@ -11,7 +11,7 @@
  * cross-room count would double-count people.
  */
 
-import { getIntentLabel, type IntentLabel } from "@/lib/engagement-score";
+import { getIntentLabel, HIGH_INTENT_SCORE, type IntentLabel } from "@/lib/engagement-score";
 
 /** Per-linked-room aggregates, straight from grouped BuyerVisitor queries. */
 export interface DealPageEngagement {
@@ -62,12 +62,14 @@ export function rollupDealEngagement(
   // version of getIntentLabel's "High Intent", which the grouped query can't
   // surface per visitor. Otherwise the best score decays with the most recent
   // activity: an engaged deal that went quiet reads Cooling, then Cold.
-  // (Recency is deal-wide, so a CTA clicker gone quiet while a colleague
-  // still skims reads Warm/Cooling from the score, not High Intent.)
+  // Recency is deal-wide, so with no currently high-intent visitor the score
+  // is capped below the High Intent threshold: a 75-scorer quiet for three
+  // weeks must not borrow a colleague's visit from yesterday and read High
+  // Intent while every per-page count says 0.
   const intent: IntentLabel =
     highIntentCount > 0
       ? "High Intent"
-      : getIntentLabel(topScore, false, false, lastActivityAt, now);
+      : getIntentLabel(Math.min(topScore, HIGH_INTENT_SCORE - 1), false, false, lastActivityAt, now);
 
   return { lastActivityAt, intent, topScore };
 }

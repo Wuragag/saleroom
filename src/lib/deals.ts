@@ -50,12 +50,13 @@ export function formatStageAge(
 
 // ──── Pipeline filters (pure — the workspace toolbar drives these) ────
 
-export type WarmthFilter = "high" | "warm" | "cold" | "none";
+export type WarmthFilter = "high" | "warm" | "cooling" | "cold" | "none";
 export type CloseDateFilter = "overdue" | "soon" | "none";
 
 export const WARMTH_FILTERS: { value: WarmthFilter; label: string }[] = [
   { value: "high", label: "High Intent" },
   { value: "warm", label: "Warm" },
+  { value: "cooling", label: "Cooling" },
   { value: "cold", label: "Cold" },
   { value: "none", label: "No activity" },
 ];
@@ -80,6 +81,7 @@ function matchesWarmth(deal: DealListItem, warmth: WarmthFilter): boolean {
   const intent = deal.engagement.intent;
   if (warmth === "high") return intent === "High Intent";
   if (warmth === "warm") return intent === "Warm";
+  if (warmth === "cooling") return intent === "Cooling";
   if (warmth === "cold") return intent === "Cold";
   return intent === null;
 }

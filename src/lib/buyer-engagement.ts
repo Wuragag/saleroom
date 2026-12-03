@@ -19,13 +19,15 @@
 
 import { after } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { computeSessionScore, sessionTabSignals } from "@/lib/engagement-score";
+import { computeSessionScore, sessionTabSignals, visitorScoreFrom } from "@/lib/engagement-score";
 import { rateLimit } from "@/lib/rate-limit";
 import { sendViewNotificationEmail } from "@/lib/email";
 import { cleanText } from "@/lib/buyer-events";
 
 /** A session this short is a bounce / link preview, not a reader. */
 export const NOTIFY_MIN_SECONDS = 10;
+/** Minimum real session age before a CTA click alone can fire the alert. */
+export const NOTIFY_CTA_MIN_SECONDS = 3;
 
 // Throttle view-notification emails: max 5 per hour per page
 const notifyLimiter = rateLimit({ limit: 5, window: "1h", prefix: "notify" });
@@ -119,16 +121,19 @@ export async function refreshSessionEngagement(
 
   // ── Engaged-view notification ────────────────────────────────────────────
   const ownerEmail = page.user.email;
+  const elapsedMs = Date.now() - session.startedAt.getTime();
   const due =
     page.published &&
     page.notifyOnView &&
     !!ownerEmail &&
     session.notifiedAt === null &&
-    // Reported visible time AND real elapsed time: a forged duration alone
-    // can't fire the alert the instant a link is opened.
-    ((session.duration >= NOTIFY_MIN_SECONDS &&
-      Date.now() - session.startedAt.getTime() >= NOTIFY_MIN_SECONDS * 1000) ||
-      ctaClicked);
+    // Reported visible time is backed by real elapsed time, so a forged
+    // duration can't fire the alert the instant a link is opened. A CTA click
+    // is client-reported too (there's no server-side redirect to verify it);
+    // it needs a few real seconds of session age, which a human clicking a
+    // button they've just read always has.
+    ((session.duration >= NOTIFY_MIN_SECONDS && elapsedMs >= NOTIFY_MIN_SECONDS * 1000) ||
+      (ctaClicked && elapsedMs >= NOTIFY_CTA_MIN_SECONDS * 1000));
   if (due) {
     // Atomic claim: concurrent heartbeats / event batches send exactly once.
     const claimed = await prisma.buyerSession.updateMany({
@@ -170,4 +175,94 @@ export async function refreshSessionEngagement(
   }
 
   return { sessionScore, ctaClicked, pricingTabViewed };
+}
+
+/**
+ * Re-derive every session and visitor score on a page from stored rows.
+ *
+ * Live scoring only ever grows (GREATEST / OR), which is right for new
+ * activity but wrong when the *definition* changes: a seller unmarking a
+ * false-positive pricing tab ("ROI & Investment"), marking the real one, or
+ * renaming a tab. Called after those edits so existing buyers are relabelled
+ * instead of keeping a stale "Viewed pricing" for weeks. Infrequent seller
+ * action — runs post-response.
+ */
+export async function rescorePage(pageId: string): Promise<void> {
+  const [tabs, sessions, events, visitors] = await Promise.all([
+    prisma.tab.findMany({
+      where: { pageId },
+      select: { id: true, name: true, isPricing: true },
+    }),
+    prisma.buyerSession.findMany({
+      where: { pageId },
+      select: {
+        id: true,
+        visitorId: true,
+        duration: true,
+        isReturn: true,
+        tabViews: { select: { tabId: true, tabName: true, duration: true } },
+      },
+    }),
+    prisma.buyerEvent.groupBy({
+      by: ["sessionId", "type"],
+      where: { type: { in: ["CTA_CLICK", "FILE_DOWNLOAD"] }, session: { pageId } },
+    }),
+    prisma.buyerVisitor.findMany({
+      where: { pageId },
+      select: { id: true, totalSessions: true },
+    }),
+  ]);
+  if (sessions.length === 0) return;
+
+  const cta = new Set(events.filter((e) => e.type === "CTA_CLICK").map((e) => e.sessionId));
+  const file = new Set(events.filter((e) => e.type === "FILE_DOWNLOAD").map((e) => e.sessionId));
+
+  const sessionIds: string[] = [];
+  const sessionScores: number[] = [];
+  const best = new Map<string, { score: number; pricing: boolean }>();
+  for (const s of sessions) {
+    const { uniqueTabsViewed, pricingTabViewed } = sessionTabSignals(s.tabViews, tabs);
+    const score = computeSessionScore({
+      uniqueTabsViewed,
+      pricingTabViewed,
+      ctaClicked: cta.has(s.id),
+      fileDownloaded: file.has(s.id),
+      isReturn: s.isReturn,
+      durationSeconds: s.duration,
+    });
+    sessionIds.push(s.id);
+    sessionScores.push(score);
+    const b = best.get(s.visitorId) ?? { score: 0, pricing: false };
+    best.set(s.visitorId, {
+      score: Math.max(b.score, score),
+      pricing: b.pricing || pricingTabViewed,
+    });
+  }
+
+  const visitorIds: string[] = [];
+  const visitorScores: number[] = [];
+  const visitorPricing: boolean[] = [];
+  for (const v of visitors) {
+    const b = best.get(v.id) ?? { score: 0, pricing: false };
+    visitorIds.push(v.id);
+    visitorScores.push(visitorScoreFrom(b.score, v.totalSessions));
+    visitorPricing.push(b.pricing);
+  }
+
+  await prisma.$transaction([
+    prisma.$executeRaw`
+      UPDATE "BuyerSession" s
+      SET "engagementScore" = u.score
+      FROM unnest(${sessionIds}::text[], ${sessionScores}::int[]) AS u(id, score)
+      WHERE s."id" = u.id
+    `,
+    prisma.$executeRaw`
+      UPDATE "BuyerVisitor" v
+      SET "engagementScore" = u.score,
+          "pricingTabViewed" = u.pricing
+      FROM unnest(${visitorIds}::text[], ${visitorScores}::int[], ${visitorPricing}::boolean[])
+        AS u(id, score, pricing)
+      WHERE v."id" = u.id
+    `,
+  ]);
 }

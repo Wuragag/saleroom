@@ -350,8 +350,13 @@ export function registerPageTools(server: McpServer, p: McpPrincipal) {
         const parsed = JSON.parse(template.tabs) as Array<{
           label: string;
           content: Record<string, unknown>;
+          isPricing?: boolean;
         }>;
-        newTabs = parsed.map((t) => ({ name: t.label, content: t.content }));
+        newTabs = parsed.map((t) => ({
+          name: t.label,
+          content: t.content,
+          isPricing: typeof t.isPricing === "boolean" ? t.isPricing : null,
+        }));
         slugSeed = template.name;
         pageTitle = title || templatePageTitle(template.name);
       } else if (tabs && tabs.length) {

@@ -82,6 +82,8 @@ export const POST = withErrorHandler(async (request: Request) => {
   const tabs = page.tabs.map((tab) => ({
     label: tab.name,
     content: JSON.parse(tab.content),
+    // Keep the seller's explicit pricing-tab choice (omitted = infer)
+    ...(typeof tab.isPricing === "boolean" ? { isPricing: tab.isPricing } : {}),
   }));
 
   const template = await prisma.template.create({

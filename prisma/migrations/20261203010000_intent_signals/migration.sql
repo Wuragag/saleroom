@@ -14,8 +14,11 @@ CREATE INDEX "BuyerVisitor_pageId_lastSeenAt_idx" ON "BuyerVisitor"("pageId", "l
 WITH tabs AS (
   SELECT tv."sessionId",
          COUNT(DISTINCT tv."tabId") AS n,
-         BOOL_OR(tv."tabName" ~* '(pric|fiyat|ücret|ucret|invest|yatırım|yatirim|preis|prix|tarif|precio|prezz|preço|preco|kosten|paket)') AS pricing
+         -- Same rule as sessionTabSignals: the current tab's explicit flag,
+         -- else its current name; the stored name only for deleted tabs.
+         BOOL_OR(COALESCE(t."isPricing", COALESCE(t."name", tv."tabName") ~* '(pric|fiyat|ücret|ucret|invest|yatırım|yatirim|preis|prix|tarif|precio|prezz|preço|preco|kosten|paket)')) AS pricing
   FROM "BuyerTabView" tv
+  LEFT JOIN "Tab" t ON t."id" = tv."tabId"
   WHERE tv."duration" >= 3
   GROUP BY tv."sessionId"
 ), ev AS (
@@ -55,9 +58,10 @@ SET "engagementScore" = LEAST(100,
       SELECT 1
       FROM "BuyerSession" s
       JOIN "BuyerTabView" tv ON tv."sessionId" = s."id"
+      LEFT JOIN "Tab" t ON t."id" = tv."tabId"
       WHERE s."visitorId" = v."id"
         AND tv."duration" >= 3
-        AND tv."tabName" ~* '(pric|fiyat|ücret|ucret|invest|yatırım|yatirim|preis|prix|tarif|precio|prezz|preço|preco|kosten|paket)'
+        AND COALESCE(t."isPricing", COALESCE(t."name", tv."tabName") ~* '(pric|fiyat|ücret|ucret|invest|yatırım|yatirim|preis|prix|tarif|precio|prezz|preço|preco|kosten|paket)')
     );
 
 -- Sessions that already existed have had their notification (or never will).

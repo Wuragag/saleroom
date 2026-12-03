@@ -139,6 +139,11 @@ export function sessionTabSignals(
 
 export type IntentLabel = "High Intent" | "Warm" | "Cooling" | "Cold";
 
+/** Score at which engagement alone reads High Intent. */
+export const HIGH_INTENT_SCORE = 70;
+/** Score at which engagement reads Warm. */
+export const WARM_SCORE = 30;
+
 /** Activity within this window keeps a hot/warm buyer at their label. */
 export const INTENT_ACTIVE_DAYS = 14;
 /** After this long without activity every buyer reads Cold (dormant). */
@@ -166,7 +171,11 @@ export function getIntentLabel(
   now: Date = new Date()
 ): IntentLabel {
   const engaged: IntentLabel =
-    ctaClicked || pricingTabViewed || score >= 70 ? "High Intent" : score >= 30 ? "Warm" : "Cold";
+    ctaClicked || pricingTabViewed || score >= HIGH_INTENT_SCORE
+      ? "High Intent"
+      : score >= WARM_SCORE
+        ? "Warm"
+        : "Cold";
   if (!lastSeenAt) return engaged;
   const quietDays = (now.getTime() - lastSeenAt.getTime()) / DAY_MS;
   if (quietDays > INTENT_DORMANT_DAYS) return "Cold";
@@ -191,7 +200,7 @@ export function highIntentVisitorWhere(now: Date = new Date()) {
         OR: [
           { ctaClicked: true },
           { pricingTabViewed: true },
-          { engagementScore: { gte: 70 } },
+          { engagementScore: { gte: HIGH_INTENT_SCORE } },
         ],
       },
     ],

@@ -54,9 +54,14 @@ describe("rollupDealEngagement", () => {
     expect(res.intent).toBe("Cold");
   });
 
-  it("labels High Intent at a 70+ stored score", () => {
-    const res = rollupDealEngagement([page({ visitorCount: 2, topScore: 70 })]);
-    expect(res.intent).toBe("High Intent");
+  it("a 70+ score alone isn't High Intent unless that visitor is currently counted", () => {
+    // highIntentCount = 0 means the 70+ visitor isn't active any more; the
+    // deal-wide recency must not promote their stale score.
+    const res = rollupDealEngagement([page({ visitorCount: 2, topScore: 75 })]);
+    expect(res.intent).toBe("Warm");
+    expect(
+      rollupDealEngagement([page({ visitorCount: 2, topScore: 75, highIntentCount: 1 })]).intent
+    ).toBe("High Intent");
   });
 
   it("forces High Intent when any room has a high-intent visitor, regardless of score", () => {
