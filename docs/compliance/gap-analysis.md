@@ -70,7 +70,7 @@ force until approved. Paths are relative to the repository root.
 | ID | Requirement (short) | Status | Evidence | Gap & next step |
 |---|---|---|---|---|
 | C1.1 | Identify and maintain confidential information | Partial | `policies/data-classification-and-handling.md`; ACL (`src/lib/team-auth.ts`); hashed secrets (`src/lib/api-keys.ts`, `src/lib/auth-tokens.ts`, `src/lib/oauth-server.ts`); encrypted MFA secrets (`src/lib/secret-box.ts`); replays kept out of public Blob (`docs/FEATURES.md` §13) | Data inventory mapping models in `prisma/schema.prisma` to classes |
-| C1.2 | Dispose of confidential information | Implemented (code) | `src/lib/retention.ts`, `src/app/api/cron/retention/route.ts`; `src/lib/account-deletion.ts`; Blob deletion limited to owned paths (`docs/FEATURES.md` §19) | Backups age out only with the Neon PITR window; document. Failed imports keep `Page.importText` (`src/lib/import-processor.ts` clears it on success only) |
+| C1.2 | Dispose of confidential information | Implemented (code) | `src/lib/retention.ts`, `src/app/api/cron/retention/route.ts`; `src/lib/account-deletion.ts`; Blob deletion limited to owned paths (`docs/FEATURES.md` §19) | Backups age out only with the Neon PITR window; document. |
 
 ### Processing Integrity
 
