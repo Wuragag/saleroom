@@ -11,6 +11,7 @@ import { withResourceLock } from "@/lib/plan-limits";
 import { withErrorHandler, safeJson } from "@/lib/api-error";
 import { refuseWhileImpersonating } from "@/lib/impersonation-guard";
 import { cleanString } from "@/lib/validation";
+import { auditSession } from "@/lib/audit-log";
 
 const KEY_SELECT = {
   id: true,
@@ -72,5 +73,8 @@ export const POST = withErrorHandler(async (request: Request) => {
     );
   }
 
+  await auditSession(session, "api_key.created", request, {
+    meta: { keyId: key.id, name: key.name, prefix: generated.prefix },
+  });
   return NextResponse.json({ ...key, token: generated.token }, { status: 201 });
 });

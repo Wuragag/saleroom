@@ -89,6 +89,9 @@ function SignInForm() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  // Second step for accounts with two-factor authentication (auth.ts).
+  const [needsOtp, setNeedsOtp] = useState(false);
+  const [otp, setOtp] = useState("");
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -99,11 +102,21 @@ function SignInForm() {
       const res = await signIn("credentials", {
         email,
         password,
+        ...(needsOtp ? { otp } : {}),
         redirect: false,
       });
 
-      if (res?.error) {
+      if (res?.code === "mfa_required") {
         setLoading(false);
+        setNeedsOtp(true);
+      } else if (res?.code === "mfa_invalid") {
+        setLoading(false);
+        setOtp("");
+        setError("That code didn't work. Enter the current code from your authenticator app, or a recovery code.");
+      } else if (res?.error) {
+        setLoading(false);
+        setNeedsOtp(false);
+        setOtp("");
         setError("Invalid email or password");
       } else {
         // Keep loading=true while navigating
@@ -209,10 +222,35 @@ function SignInForm() {
           </div>
         </div>
 
+        {/* Second factor */}
+        {needsOtp && (
+          <div className="space-y-1.5">
+            <label className="text-small font-medium text-foreground" htmlFor="otp">
+              Authentication code
+            </label>
+            <input
+              id="otp"
+              inputMode="text"
+              autoComplete="one-time-code"
+              autoFocus
+              required
+              value={otp}
+              onChange={(e) => setOtp(e.target.value)}
+              placeholder="6-digit code or recovery code"
+              aria-invalid={error ? true : undefined}
+              aria-describedby={error ? "signin-error" : "otp-help"}
+              className="h-10 w-full rounded-lg border-[1.5px] border-border-strong bg-card px-3.5 text-body text-foreground placeholder:text-muted-foreground transition-all focus:border-foreground focus:shadow-ring-soft focus:outline-none"
+            />
+            <p id="otp-help" className="text-2xs text-muted-foreground">
+              Open your authenticator app, or use one of your recovery codes.
+            </p>
+          </div>
+        )}
+
         {/* Submit */}
         <Button type="submit" size="lg" disabled={loading} className="mt-1 w-full">
           {loading && <Loader2 className="h-4 w-4 animate-spin" />}
-          {loading ? "Signing in…" : "Sign in"}
+          {loading ? "Signing in…" : needsOtp ? "Verify and sign in" : "Sign in"}
         </Button>
       </form>
 

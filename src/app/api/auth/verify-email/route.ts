@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { rateLimit, getClientIp } from "@/lib/rate-limit";
 import { hashToken, isWellFormedToken } from "@/lib/auth-tokens";
 import { withErrorHandler } from "@/lib/api-error";
+import { recordAudit } from "@/lib/audit-log";
 
 const limiter = rateLimit({ limit: 20, window: "60s", prefix: "verify-email" });
 
@@ -68,5 +69,12 @@ export const GET = withErrorHandler(async (req: NextRequest) => {
     prisma.emailVerificationToken.deleteMany({ where: { userId: user.id } }),
     prisma.passwordResetToken.deleteMany({ where: { email: user.email } }),
   ]);
+  await recordAudit({
+    actorId: user.id,
+    actorEmail: record.email,
+    action: "auth.email_changed",
+    request: req,
+    meta: { from: user.email, to: record.email },
+  });
   return to("/auth/signin?emailChanged=1");
 });

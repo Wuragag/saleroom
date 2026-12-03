@@ -9,7 +9,8 @@ export default async function AdminLayout({
 }) {
   const result = await requireAdmin();
   if (!result.authorized) {
-    redirect("/");
+    // Admins without two-factor authentication enrol first.
+    redirect(result.reason === "mfa_required" ? "/settings?tab=account&mfa=required" : "/");
   }
 
   return <AppShell>{children}</AppShell>;

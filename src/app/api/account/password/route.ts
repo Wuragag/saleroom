@@ -6,6 +6,8 @@ import { withErrorHandler, safeJson } from "@/lib/api-error";
 import { rateLimit } from "@/lib/rate-limit";
 import { refuseWhileImpersonating } from "@/lib/impersonation-guard";
 import { sendPasswordChangedEmail } from "@/lib/email";
+import { checkPassword, passwordProblemMessage } from "@/lib/password-policy";
+import { auditSession } from "@/lib/audit-log";
 
 // Failed current-password checks per user: a stolen session must not be a
 // free oracle for guessing the account password.
@@ -37,11 +39,9 @@ export const PUT = withErrorHandler(async (request: Request) => {
     );
   }
 
-  if (newPassword.length < 8 || newPassword.length > 200) {
-    return NextResponse.json(
-      { error: "New password must be at least 8 characters" },
-      { status: 400 }
-    );
+  const problem = checkPassword(newPassword, session.user.email);
+  if (problem) {
+    return NextResponse.json({ error: passwordProblemMessage(problem) }, { status: 400 });
   }
 
   const { success } = await passwordCheckLimiter.check(userId);
@@ -78,6 +78,8 @@ export const PUT = withErrorHandler(async (request: Request) => {
     where: { id: userId },
     data: { password: hashed, sessionVersion: { increment: 1 } },
   });
+
+  await auditSession(session, "auth.password_changed", request);
 
   try {
     await sendPasswordChangedEmail(user.email);

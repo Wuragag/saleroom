@@ -27,12 +27,14 @@ import {
 } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { apiClient, ApiError } from "@/lib/api-client";
+import { PASSWORD_MIN_LENGTH } from "@/lib/password-policy";
 
 interface UserRow {
   id: string;
   name: string | null;
   email: string;
   isAdmin: boolean;
+  mfaEnabled: boolean;
   createdAt: string;
   role: string | null;
   team: {
@@ -61,7 +63,7 @@ export function UsersPanel() {
   const [resettingId, setResettingId] = useState<string | null>(null);
   // Confirmation state for high-power actions (impersonate / grant-revoke admin)
   const [pendingAction, setPendingAction] = useState<
-    { kind: "admin" | "impersonate"; user: UserRow } | null
+    { kind: "admin" | "impersonate" | "mfa"; user: UserRow } | null
   >(null);
   // Reset-password modal state (replaces window.prompt)
   const [resetUser, setResetUser] = useState<UserRow | null>(null);
@@ -131,8 +133,8 @@ export function UsersPanel() {
 
   const handleResetPassword = async () => {
     if (!resetUser) return;
-    if (resetPwd.length < 8) {
-      toast.error("Password must be at least 8 characters");
+    if (resetPwd.length < PASSWORD_MIN_LENGTH) {
+      toast.error(`Password must be at least ${PASSWORD_MIN_LENGTH} characters`);
       return;
     }
     const user = resetUser;
@@ -149,12 +151,23 @@ export function UsersPanel() {
     }
   };
 
+  const handleResetMfa = async (user: UserRow) => {
+    try {
+      await apiClient.delete(`/api/admin/users/${user.id}/mfa`);
+      setUsers((prev) => prev.map((u) => (u.id === user.id ? { ...u, mfaEnabled: false } : u)));
+      toast.success(`Two-factor authentication reset for ${user.email}`);
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : "Failed to reset two-factor authentication");
+    }
+  };
+
   // Runs the confirmed high-power action, then closes the dialog.
   const runPendingAction = async () => {
     if (!pendingAction) return;
     const { kind, user } = pendingAction;
     setPendingAction(null);
     if (kind === "admin") await handleToggleAdmin(user);
+    else if (kind === "mfa") await handleResetMfa(user);
     else await handleImpersonate(user);
   };
 
@@ -261,6 +274,16 @@ export function UsersPanel() {
                         )}
                         <span>Reset pwd</span>
                       </button>
+                      {user.mfaEnabled && (
+                        <button
+                          onClick={() => setPendingAction({ kind: "mfa", user })}
+                          title="Reset two-factor authentication"
+                          className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-destructive transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          <ShieldOff className="h-3.5 w-3.5" />
+                          <span>Reset 2FA</span>
+                        </button>
+                      )}
                       <button
                         onClick={() => setPendingAction({ kind: "impersonate", user })}
                         disabled={impersonatingId === user.id}
@@ -323,14 +346,18 @@ export function UsersPanel() {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              {pendingAction?.kind === "impersonate"
+              {pendingAction?.kind === "mfa"
+                ? `Reset two-factor authentication for ${pendingAction.user.email}?`
+                : pendingAction?.kind === "impersonate"
                 ? `Log in as ${pendingAction.user.name ?? pendingAction.user.email}?`
                 : pendingAction?.user.isAdmin
                   ? `Remove admin from ${pendingAction?.user.name ?? pendingAction?.user.email}?`
                   : `Make ${pendingAction?.user.name ?? pendingAction?.user.email} an admin?`}
             </AlertDialogTitle>
             <AlertDialogDescription>
-              {pendingAction?.kind === "impersonate"
+              {pendingAction?.kind === "mfa"
+                ? "Only after verifying their identity out of band. Their authenticator and recovery codes stop working, every session signs out, and they can sign in with their password alone until they enrol again."
+                : pendingAction?.kind === "impersonate"
                 ? "You'll be signed in as this user and see the app exactly as they do until you stop impersonating."
                 : pendingAction?.user.isAdmin
                   ? "They will lose access to the admin console and all admin actions."
@@ -340,7 +367,9 @@ export function UsersPanel() {
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction onClick={runPendingAction}>
-              {pendingAction?.kind === "impersonate"
+              {pendingAction?.kind === "mfa"
+                ? "Reset two-factor"
+                : pendingAction?.kind === "impersonate"
                 ? "Log in as user"
                 : pendingAction?.user.isAdmin
                   ? "Remove admin"
@@ -374,7 +403,7 @@ export function UsersPanel() {
               type="password"
               value={resetPwd}
               onChange={(e) => setResetPwd(e.target.value)}
-              placeholder="At least 8 characters"
+              placeholder={`At least ${PASSWORD_MIN_LENGTH} characters`}
               autoComplete="new-password"
               autoFocus
             />
@@ -386,7 +415,7 @@ export function UsersPanel() {
               >
                 Cancel
               </Button>
-              <Button type="submit" disabled={resetPwd.length < 8 || resettingId === resetUser?.id}>
+              <Button type="submit" disabled={resetPwd.length < PASSWORD_MIN_LENGTH || resettingId === resetUser?.id}>
                 {resettingId === resetUser?.id ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
                 ) : (

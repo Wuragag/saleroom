@@ -47,7 +47,10 @@ Env vars in use (all secrets, kept out of git): `DATABASE_URL`, `DIRECT_URL`
 `NEXTAUTH_URL`, `ANTHROPIC_API_KEY`, `STRIPE_SECRET_KEY`,
 `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRO_PRICE_ID`, `STRIPE_TEAM_PRICE_ID`,
 `BLOB_READ_WRITE_TOKEN`, `RESEND_API_KEY`, `UPSTASH_REDIS_REST_URL`,
-`UPSTASH_REDIS_REST_TOKEN`.
+`UPSTASH_REDIS_REST_TOKEN`, `CRON_SECRET` (Vercel Cron → `/api/cron/retention`),
+`MFA_ENCRYPTION_KEY` (optional, 32 bytes hex/base64; TOTP seeds are sealed with
+it, else with a key derived from `AUTH_SECRET` — changing either orphans
+enrolled authenticators).
 
 ## Architecture
 
@@ -147,6 +150,15 @@ helpers rather than re-implementing rules. Markdown content goes through
 `src/lib/markdown-to-doc.ts` then `sanitizeDoc`. Full guide: `docs/MCP.md`;
 surface pinned by `src/lib/__tests__/mcp-server.test.ts` (add new tool names
 there).
+
+### Security & compliance controls
+SOC 2 / ISO 27001 docs live in `docs/compliance/`. Code controls: TOTP MFA
+(`lib/totp.ts`, `lib/mfa.ts`, `/api/account/mfa`, second step in `auth.ts`;
+required for admins), `lib/password-policy.ts`, `lib/session-policy.ts` (12 h
+idle / 7 d absolute), `lib/retention.ts` + daily cron, and the audit trail
+(`lib/audit-log.ts`). **New security-relevant actions** (auth, access,
+membership, billing, destructive, admin) must call `recordAudit` /
+`auditSession` with an action added to `AUDIT_ACTIONS`.
 
 ### Shared library (`src/lib/`)
 Pure, testable business logic lives here (engagement scoring, visible-time,

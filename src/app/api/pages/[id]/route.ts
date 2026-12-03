@@ -8,6 +8,7 @@ import { validatePageUpdate } from "@/lib/page-update-input";
 import { validatePageStylePatch } from "@/lib/page-style-validation";
 import bcrypt from "bcryptjs";
 import slugify from "slugify";
+import { auditSession } from "@/lib/audit-log";
 
 function generateSlug(title: string): string {
   const base = slugify(title, { lower: true, strict: true });
@@ -181,6 +182,10 @@ export const DELETE = withErrorHandler(async (
 
   await prisma.page.delete({
     where: { id },
+  });
+  await auditSession(access.session, "page.deleted", request, {
+    teamId: access.page?.teamId ?? null,
+    meta: { pageId: id, title: access.page?.title, ownerId: access.page?.userId },
   });
 
   return new NextResponse(null, { status: 204 });

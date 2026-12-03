@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { auth } from "@/auth";
 import { getUserTeamId, requireTeamOwner } from "@/lib/team-auth";
-import { withErrorHandler } from "@/lib/api-error";
+import { withErrorHandler, safeJson } from "@/lib/api-error";
+import { auditSession } from "@/lib/audit-log";
 
 // GET /api/team — get current user's team info
 export const GET = withErrorHandler(async () => {
@@ -41,10 +42,10 @@ export const PUT = withErrorHandler(async (request: Request) => {
     return NextResponse.json({ error: reason }, { status });
   }
 
-  const body = await request.json();
-  const { name } = body as { name?: string };
+  const body = await safeJson<{ name?: unknown }>(request);
+  const name = typeof body?.name === "string" ? body.name.slice(0, 120) : "";
 
-  if (!name || !name.trim()) {
+  if (!name.trim()) {
     return NextResponse.json({ error: "Team name is required" }, { status: 400 });
   }
 
@@ -52,6 +53,7 @@ export const PUT = withErrorHandler(async (request: Request) => {
     where: { id: teamId! },
     data: { name: name.trim() },
   });
+  await auditSession(session, "team.updated", request, { teamId, meta: { name: team.name } });
 
   return NextResponse.json(team);
 });

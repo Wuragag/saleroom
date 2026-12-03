@@ -5,6 +5,8 @@ import { rateLimit, getClientIp } from "@/lib/rate-limit";
 import { hashToken, isWellFormedToken } from "@/lib/auth-tokens";
 import { sendPasswordChangedEmail } from "@/lib/email";
 import { withErrorHandler, safeJson } from "@/lib/api-error";
+import { checkPassword, passwordProblemMessage } from "@/lib/password-policy";
+import { recordAudit } from "@/lib/audit-log";
 
 const limiter = rateLimit({ limit: 5, window: "60s", prefix: "reset-password" });
 
@@ -31,11 +33,10 @@ export const POST = withErrorHandler(async (request: Request) => {
       { status: 400 }
     );
   }
-  if (password.length < 8 || password.length > 200) {
-    return NextResponse.json(
-      { error: "Password must be at least 8 characters" },
-      { status: 400 }
-    );
+  // Email-containment is checked below once the token names the account.
+  const lengthProblem = checkPassword(password);
+  if (lengthProblem) {
+    return NextResponse.json({ error: passwordProblemMessage(lengthProblem) }, { status: 400 });
   }
   if (!isWellFormedToken(token)) {
     return NextResponse.json({ error: INVALID }, { status: 400 });
@@ -52,6 +53,11 @@ export const POST = withErrorHandler(async (request: Request) => {
       { error: "This reset link has expired. Please request a new one." },
       { status: 400 }
     );
+  }
+
+  const emailProblem = checkPassword(password, resetToken.email);
+  if (emailProblem) {
+    return NextResponse.json({ error: passwordProblemMessage(emailProblem) }, { status: 400 });
   }
 
   const hashed = await bcrypt.hash(password, 12);
@@ -85,6 +91,13 @@ export const POST = withErrorHandler(async (request: Request) => {
     // Single-use: the token goes with the change.
     prisma.passwordResetToken.delete({ where: { tokenHash } }),
   ]);
+
+  await recordAudit({
+    actorId: user.id,
+    actorEmail: resetToken.email,
+    action: "auth.password_reset",
+    request,
+  });
 
   try {
     await sendPasswordChangedEmail(resetToken.email);

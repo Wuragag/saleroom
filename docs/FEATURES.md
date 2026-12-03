@@ -96,6 +96,23 @@ Email/password authentication via NextAuth v5 with a JWT session strategy.
   email change bump it, signing out every session (the settings page signs
   the current tab straight back in). Reset also revokes the account's OAuth
   grants.
+- **Two-factor authentication (TOTP)** — Settings → Account. Setup re-checks
+  the password, shows a setup key / `otpauth://` link, and turns on with the
+  first valid code; 10 single-use recovery codes are shown once and stored as
+  SHA-256 hashes. The seed is sealed with AES-256-GCM
+  ([`secret-box`](../src/lib/secret-box.ts); key `MFA_ENCRYPTION_KEY`, else
+  HKDF from `AUTH_SECRET`), used time steps can't be replayed, and sign-in
+  asks for the code after a correct password (`mfa_required` /
+  `mfa_invalid`). Turning MFA on/off needs password + code and signs every
+  session out. Required for the admin console.
+  [`totp`](../src/lib/totp.ts), [`mfa`](../src/lib/mfa.ts),
+  [`/api/account/mfa`](../src/app/api/account/mfa/route.ts).
+- **Password policy** — 10–200 characters, not on a common-password list,
+  can't contain the email's local part (NIST 800-63B style; no composition
+  rules or forced rotation) ([`password-policy`](../src/lib/password-policy.ts)).
+- **Session lifetime** — 12-hour idle timeout (rolling JWT, refreshed at most
+  every 15 min) and a 7-day absolute lifetime, after which the user signs in
+  again ([`session-policy`](../src/lib/session-policy.ts)).
 - **Session enrichment** — the JWT carries `teamId`, `teamRole`, `plan`,
   `planLimits`, and `isAdmin`. Admin status is always re-read from the database
   for privileged actions, never trusted from the token alone.
@@ -551,9 +568,16 @@ A back-office at [`/admin`](../src/app/admin/page.tsx), gated by a database-back
   password changes, API-key minting, OAuth consent, account deletion and the
   admin console itself are refused
   ([`impersonation-guard`](../src/lib/impersonation-guard.ts)).
-- **Audit log** (`AuditLog`) — impersonation (token issued + session started),
-  admin role changes and admin password resets
-  ([`audit-log`](../src/lib/audit-log.ts)).
+- **Audit log** (`AuditLog`, admin tab "Audit log") — append-only trail of
+  sign-ins (success, bad password, bad second factor, recovery-code use),
+  password/email/MFA changes, API-key and OAuth-app changes, team invites,
+  member removal and team edits, Stripe subscription changes, account
+  erasure and data export, page/deal deletion, every admin action and each
+  retention run. Rows carry actor, team, IP and user agent; secret-looking
+  meta keys are redacted. Team owners read their team's rows via
+  `GET /api/team/audit-log` ([`audit-log`](../src/lib/audit-log.ts)).
+- **MFA required** — the console redirects admins without two-factor
+  authentication to Settings to enrol (`requireAdmin`).
 
 API under [`/api/admin/`](../src/app/api/admin/). Helpers:
 [`admin-auth`](../src/lib/admin-auth.ts),
@@ -618,13 +642,28 @@ claimed anywhere on the site.
   (`isSanitizerHealthy()` in [`src/lib/pub-html.ts`](../src/lib/pub-html.ts));
   if any dangerous scheme or handler survives, every published page renders
   the safe fallback and the failure is logged. `pub-html.test.ts` pins the
-  behaviour. **Do not bump `dompurify` past the version in package.json
-  without running that suite.**
+  behaviour. DOMPurify ≥ 3.4.8 needs the `Node.prototype.nodeName` shim in
+  `pub-html.ts` under happy-dom (its base getter returns ""). **Do not bump
+  `dompurify` or `happy-dom` without running that suite.**
 - **Vulnerability disclosure** — `/.well-known/security.txt` (RFC 9116) names
   the security contact; `npm audit` is part of the release checklist
   (production dependencies are kept free of critical/high advisories that
   affect code paths in use; remaining transitive advisories are DoS/ReDoS
   class in build tooling).
+- **Data retention** — a daily Vercel cron (`vercel.json`,
+  [`/api/cron/retention`](../src/app/api/cron/retention/route.ts), needs
+  `CRON_SECRET`) deletes session replays after 90 days, buyer sessions and
+  page views/events after 730 days, audit rows after 400 days, OAuth codes 1
+  day and tokens 30 days after expiry/revocation, and expired single-use
+  tokens ([`retention`](../src/lib/retention.ts)). Customer content stays until
+  the customer deletes it.
+- **Security CI** — [`.github/workflows/security.yml`](../.github/workflows/security.yml):
+  production `npm audit` (fails on high/critical), registry signature check,
+  gitleaks over the full history, CodeQL (`security-extended`); weekly
+  Dependabot ([`.github/dependabot.yml`](../.github/dependabot.yml)).
+- **Compliance** — SOC 2 / ISO 27001 gap analysis, statement of
+  applicability, policy drafts, risk register and the organization's action
+  plan live in [`docs/compliance/`](compliance/README.md).
 - **Account erasure** — `DELETE /api/account` re-checks the password, is
   rate-limited (5/min/user), and deletes only Blob files whose path proves
   ownership (`avatars/{userId}-`, `logos/{pageId}-`, `covers/{pageId}-`,
@@ -760,7 +799,9 @@ claimed on the marketing site. Treat them as roadmap/aspirational:
 - **Slack / external notifications** — buyer-engagement alerts are not wired to
   Slack or email push.
 - **Zapier / public webhooks** — no outbound webhook system.
-- **SSO & SCIM provisioning** — auth is email/password only today.
+- **SSO & SCIM provisioning** — auth is email/password (+ optional TOTP) only today.
+- **Team-enforced MFA** — owners can't yet require two-factor authentication
+  for every member; it is per user (mandatory only for admins).
 - **Calendar integrations beyond embeds** — Calendly/Cal.com are supported only as
   iframe embeds, not as booking integrations.
 - **Multi-language AI / brand-voice learning** — AI generation is single-pass and

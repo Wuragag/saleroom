@@ -3,6 +3,7 @@ import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { withErrorHandler } from "@/lib/api-error";
 import { rateLimit } from "@/lib/rate-limit";
+import { auditSession } from "@/lib/audit-log";
 
 // A full export is a heavy query and a complete personal dataset: a few per
 // hour per user is enough for any legitimate use.
@@ -20,7 +21,7 @@ const limiter = rateLimit({ limit: 5, window: "3600s", prefix: "account-export" 
  * third-party personal data. Team-wide data other members created is not
  * included.
  */
-export const GET = withErrorHandler(async () => {
+export const GET = withErrorHandler(async (request: Request) => {
   const session = await auth();
   if (!session?.user?.id) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -30,6 +31,7 @@ export const GET = withErrorHandler(async () => {
   if (!success) {
     return NextResponse.json({ error: "Export limit reached. Try again in an hour." }, { status: 429 });
   }
+  await auditSession(session, "account.data_exported", request);
 
   const [user, memberships, pages, deals, comments] = await Promise.all([
     prisma.user.findUnique({

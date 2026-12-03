@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
+import { PASSWORD_MIN_LENGTH } from "@/lib/password-policy";
 
 export function AccountSettings() {
   const { data: session, update } = useSession();
@@ -399,10 +400,10 @@ export function AccountSettings() {
                 type="password"
                 autoComplete="new-password"
                 required
-                minLength={8}
+                minLength={PASSWORD_MIN_LENGTH}
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
-                placeholder="At least 8 characters"
+                placeholder={`At least ${PASSWORD_MIN_LENGTH} characters`}
               />
             </div>
             <div className="space-y-1.5">

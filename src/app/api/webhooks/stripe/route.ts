@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { getPlanFromPriceId } from "@/lib/stripe";
 import { invoiceSubscriptionId, subscriptionPeriod } from "@/lib/stripe-fields";
 import type { BillingPlan, SubscriptionStatus } from "@/generated/prisma";
+import { recordAudit } from "@/lib/audit-log";
 
 function getWebhookStripe() {
   return new Stripe(process.env.STRIPE_SECRET_KEY!, { typescript: true });
@@ -89,6 +90,19 @@ async function handleCheckoutCompleted(session: Stripe.Checkout.Session) {
       currentPeriodEnd: period.end ?? undefined,
     },
   });
+  await auditBilling(teamId, "checkout.session.completed", { plan, status: sub.status });
+}
+
+/** Billing state changes, attributed to the system (Stripe), per team. */
+async function auditBilling(teamId: string | null | undefined, event: string, meta: Record<string, unknown>) {
+  if (!teamId) return;
+  await recordAudit({
+    actorId: "",
+    actorEmail: "stripe",
+    teamId,
+    action: "billing.subscription_changed",
+    meta: { event, ...meta },
+  });
 }
 
 async function handleSubscriptionUpdated(sub: Stripe.Subscription) {
@@ -114,9 +128,25 @@ async function handleSubscriptionUpdated(sub: Stripe.Subscription) {
       cancelAtPeriodEnd: sub.cancel_at_period_end,
     },
   });
+  if (
+    (plan ?? subscription.plan) !== subscription.plan ||
+    (STRIPE_STATUS_MAP[sub.status] ?? "INCOMPLETE") !== subscription.status ||
+    sub.cancel_at_period_end !== subscription.cancelAtPeriodEnd
+  ) {
+    await auditBilling(subscription.teamId, "customer.subscription.updated", {
+      plan: plan ?? subscription.plan,
+      status: sub.status,
+      cancelAtPeriodEnd: sub.cancel_at_period_end,
+    });
+  }
 }
 
 async function handleSubscriptionDeleted(sub: Stripe.Subscription) {
+  const existing = await prisma.subscription.findUnique({
+    where: { stripeSubscriptionId: sub.id },
+    select: { teamId: true },
+  });
+  await auditBilling(existing?.teamId, "customer.subscription.deleted", { plan: "FREE" });
   // Downgrade to FREE when subscription is fully canceled
   await prisma.subscription.updateMany({
     where: { stripeSubscriptionId: sub.id },

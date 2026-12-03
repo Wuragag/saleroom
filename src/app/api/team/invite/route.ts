@@ -5,6 +5,7 @@ import { canAddTeamMember } from "@/lib/plan-limits";
 import { sendTeamInviteEmail } from "@/lib/email";
 import { generateToken, hashToken } from "@/lib/auth-tokens";
 import { withErrorHandler } from "@/lib/api-error";
+import { auditSession } from "@/lib/audit-log";
 
 // POST /api/team/invite — send an invite (owner only)
 export const POST = withErrorHandler(async (request: Request) => {
@@ -101,6 +102,11 @@ export const POST = withErrorHandler(async (request: Request) => {
   } catch (err) {
     console.error("Failed to send invite email:", err);
   }
+
+  await auditSession(session, "team.invite_sent", request, {
+    teamId,
+    meta: { inviteId: invite.id, email: normalizedEmail },
+  });
 
   return NextResponse.json(invite, { status: 201 });
 });

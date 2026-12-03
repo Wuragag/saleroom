@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/admin-auth";
 import { recordAudit } from "@/lib/audit-log";
 import { withErrorHandler, safeJson } from "@/lib/api-error";
+import { checkPassword, passwordProblemMessage } from "@/lib/password-policy";
 
 export const POST = withErrorHandler(async (
   request: Request,
@@ -18,11 +19,9 @@ export const POST = withErrorHandler(async (
   const body = (await safeJson<{ password?: unknown }>(request)) ?? {};
   const password = typeof body.password === "string" ? body.password : "";
 
-  if (password.length < 8 || password.length > 200) {
-    return NextResponse.json(
-      { error: "Password must be at least 8 characters" },
-      { status: 400 }
-    );
+  const problem = checkPassword(password);
+  if (problem) {
+    return NextResponse.json({ error: passwordProblemMessage(problem) }, { status: 400 });
   }
 
   const user = await prisma.user.findUnique({
@@ -53,6 +52,7 @@ export const POST = withErrorHandler(async (
     actorEmail: auth.session!.user.email,
     action: "admin.password_reset",
     targetUserId: id,
+    request: request,
   });
 
   return NextResponse.json({ ok: true });

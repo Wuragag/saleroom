@@ -40,6 +40,7 @@ export const PUT = withErrorHandler(async (
     actorEmail: auth.session!.user.email,
     action: "admin.role_changed",
     targetUserId: id,
+    request,
     meta: { isAdmin },
   });
 

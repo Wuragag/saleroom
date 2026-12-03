@@ -1,4 +1,4 @@
-import NextAuth from "next-auth";
+import NextAuth, { CredentialsSignin } from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
@@ -7,6 +7,24 @@ import { verifyImpersonateToken } from "@/lib/impersonation";
 import { IMPERSONATION_SESSION_TTL_MS } from "@/lib/impersonation-guard";
 import { recordAudit } from "@/lib/audit-log";
 import { rateLimit, getClientIp } from "@/lib/rate-limit";
+import { verifyAndConsumeMfa } from "@/lib/mfa";
+import {
+  SESSION_IDLE_TIMEOUT_S,
+  SESSION_UPDATE_AGE_S,
+  sessionPastAbsoluteLifetime,
+} from "@/lib/session-policy";
+
+/**
+ * Second sign-in step for users with two-factor authentication. The codes
+ * reach the client (`signIn(...).code`) so the form can ask for the
+ * authenticator code; they only follow a correct password.
+ */
+class MfaRequired extends CredentialsSignin {
+  code = "mfa_required";
+}
+class MfaInvalid extends CredentialsSignin {
+  code = "mfa_invalid";
+}
 
 // Sign-in throttling counts FAILED attempts only (a correct password never
 // burns budget), in escalating windows that approximate exponential backoff:
@@ -34,6 +52,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       credentials: {
         email: { label: "Email", type: "email" },
         password: { label: "Password", type: "password" },
+        otp: { label: "Authentication code" },
         impersonateToken: { label: "Impersonate Token" },
       },
       async authorize(credentials, request) {
@@ -110,14 +129,64 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           String(credentials.password),
           user?.password ?? DUMMY_HASH
         );
-        if (!user || !user.password || !valid) {
-          await Promise.all([
+        const countFailure = () =>
+          Promise.all([
             signInFailuresAcctIp.limit(acctIpKey),
             signInFailuresAcctHour.limit(normalizedEmail),
             signInFailuresAcctDay.limit(normalizedEmail),
           ]);
+        const auditReq = request instanceof Request ? request : null;
+        if (!user || !user.password || !valid) {
+          await countFailure();
+          // Unknown addresses aren't logged: anyone can type one, and the
+          // row would be attacker-chosen data with no account behind it.
+          if (user) {
+            await recordAudit({
+              actorId: "",
+              actorEmail: user.email,
+              targetUserId: user.id,
+              action: "auth.sign_in_failed",
+              request: auditReq,
+              meta: { reason: "bad_password" },
+            });
+          }
           return null;
         }
+
+        // ── Second factor ─────────────────────────────────────────────────
+        let mfaMethod: string | null = null;
+        if (user.mfaEnabledAt) {
+          const otp = typeof credentials.otp === "string" ? credentials.otp.trim() : "";
+          if (!otp) throw new MfaRequired();
+          mfaMethod = await verifyAndConsumeMfa(user.id, otp.slice(0, 64));
+          if (!mfaMethod) {
+            await countFailure();
+            await recordAudit({
+              actorId: "",
+              actorEmail: user.email,
+              targetUserId: user.id,
+              action: "auth.mfa_failed",
+              request: auditReq,
+            });
+            throw new MfaInvalid();
+          }
+          if (mfaMethod === "recovery") {
+            await recordAudit({
+              actorId: user.id,
+              actorEmail: user.email,
+              action: "auth.mfa_recovery_code_used",
+              request: auditReq,
+            });
+          }
+        }
+
+        await recordAudit({
+          actorId: user.id,
+          actorEmail: user.email,
+          action: "auth.sign_in",
+          request: auditReq,
+          meta: { mfa: mfaMethod ?? "none" },
+        });
 
         return {
           id: user.id,
@@ -139,6 +208,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         token.onboardingCompleted = (user as any).onboardingCompleted ?? false;
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         token.sessionVersion = (user as any).sessionVersion ?? 0;
+        token.authTime = Date.now();
 
         // Fetch team membership (deterministic: earliest joined)
         const membership = await prisma.teamMember.findFirst({
@@ -178,13 +248,18 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         }
       }
       const now = Date.now();
+      // Absolute lifetime (lib/session-policy.ts): re-authenticate weekly
+      // however active the session is. Tokens from before the policy get
+      // their clock started now instead of being cut off at deploy.
+      if (typeof token.authTime !== "number") token.authTime = now;
+      if (sessionPastAbsoluteLifetime(token.authTime, now)) return null;
       if (
         token.impersonatedBy &&
         (typeof token.impersonationExpiresAt !== "number" || now > token.impersonationExpiresAt)
       ) {
         return null;
       }
-      // A 30-day JWT must not outlive what it was issued for: re-check the
+      // A session JWT must not outlive what it was issued for: re-check the
       // DB at most every SESSION_RECHECK_MS and, on any mismatch, return null
       // so Auth.js invalidates the session.
       const verifiedAt = typeof token.verifiedAt === "number" ? token.verifiedAt : 0;
@@ -267,5 +342,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   pages: {
     signIn: "/auth/signin",
   },
-  session: { strategy: "jwt" },
+  // Idle timeout: the JWT lapses SESSION_IDLE_TIMEOUT_S after the last
+  // refresh (re-issued on use at most every SESSION_UPDATE_AGE_S).
+  session: { strategy: "jwt", maxAge: SESSION_IDLE_TIMEOUT_S, updateAge: SESSION_UPDATE_AGE_S },
 });

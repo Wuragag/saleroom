@@ -5,6 +5,7 @@ import { rateLimit, getClientIp } from "@/lib/rate-limit";
 import { getStripe } from "@/lib/stripe";
 import { issueEmailVerification } from "@/lib/email-verification";
 import { withErrorHandler } from "@/lib/api-error";
+import { checkPassword, passwordProblemMessage } from "@/lib/password-policy";
 
 const limiter = rateLimit({ limit: 3, window: "60s", prefix: "signup" });
 
@@ -67,11 +68,9 @@ export const POST = withErrorHandler(async (request: Request) => {
     // Normalize email to lowercase to prevent case-sensitive duplicates
     const normalizedEmail = email.toLowerCase().trim();
 
-    if (password.length < 8 || password.length > 200) {
-      return NextResponse.json(
-        { error: "Password must be at least 8 characters" },
-        { status: 400 }
-      );
+    const problem = checkPassword(password, normalizedEmail);
+    if (problem) {
+      return NextResponse.json({ error: passwordProblemMessage(problem) }, { status: 400 });
     }
 
     const existing = await prisma.user.findUnique({ where: { email: normalizedEmail } });

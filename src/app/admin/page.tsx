@@ -2,11 +2,12 @@
 
 import { Suspense, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { Users, Building2, BarChart2, Sparkles, Loader2 } from "lucide-react";
+import { Users, Building2, BarChart2, Sparkles, Loader2, ScrollText } from "lucide-react";
 import { UsersPanel } from "@/components/admin/users-panel";
 import { TeamsPanel } from "@/components/admin/teams-panel";
 import { MetricsPanel } from "@/components/admin/metrics-panel";
 import { ImportsPanel } from "@/components/admin/imports-panel";
+import { AuditLogPanel } from "@/components/admin/audit-log-panel";
 import { PageContainer } from "@/components/ui/page-container";
 import { PageHeader } from "@/components/ui/page-header";
 
@@ -15,6 +16,7 @@ const TABS = [
   { id: "teams", label: "Teams", icon: Building2 },
   { id: "imports", label: "Imports", icon: Sparkles },
   { id: "metrics", label: "Metrics", icon: BarChart2 },
+  { id: "audit", label: "Audit log", icon: ScrollText },
 ];
 
 function AdminContent() {
@@ -54,6 +56,7 @@ function AdminContent() {
       {activeTab === "teams" && <TeamsPanel />}
       {activeTab === "imports" && <ImportsPanel />}
       {activeTab === "metrics" && <MetricsPanel />}
+      {activeTab === "audit" && <AuditLogPanel />}
     </PageContainer>
   );
 }

@@ -10,6 +10,7 @@ import {
   reassignDepartingMemberWork,
   type WorkspaceExit,
 } from "@/lib/team-membership";
+import { auditSession } from "@/lib/audit-log";
 
 /** Thrown inside the transaction to abort it with a specific response. */
 class ExitRefused extends Error {
@@ -204,6 +205,11 @@ export const POST = withErrorHandler(async (request: Request) => {
     }
     throw err;
   }
+
+  await auditSession(session, "team.invite_accepted", request, {
+    teamId: invite.teamId,
+    meta: { inviteId: invite.id },
+  });
 
   return NextResponse.json({
     message: "Welcome to the team!",

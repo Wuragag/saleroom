@@ -3,10 +3,11 @@ import { prisma } from "@/lib/prisma";
 import { requireTeamOwner } from "@/lib/team-auth";
 import { withErrorHandler } from "@/lib/api-error";
 import { reassignDepartingMemberWork } from "@/lib/team-membership";
+import { auditSession } from "@/lib/audit-log";
 
 // DELETE /api/team/members/[id] — remove a member (owner only)
 export const DELETE = withErrorHandler(async (
-  _request: Request,
+  request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) => {
   const { id: memberId } = await params;
@@ -39,6 +40,11 @@ export const DELETE = withErrorHandler(async (
   await prisma.$transaction(async (tx) => {
     await reassignDepartingMemberWork(tx, teamId!, member.userId, ownerId);
     await tx.teamMember.delete({ where: { id: memberId } });
+  });
+  await auditSession(session, "team.member_removed", request, {
+    teamId,
+    targetUserId: member.userId,
+    meta: { reassignedTo: ownerId },
   });
 
   return new NextResponse(null, { status: 204 });
