@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { checkPageAccess } from "@/lib/team-auth";
 import { canSetPassword } from "@/lib/plan-limits";
 import { withErrorHandler, safeJson } from "@/lib/api-error";
-import { validatePageUpdate } from "@/lib/page-update-input";
+import { normalizePageUpdate, validatePageUpdate } from "@/lib/page-update-input";
 import { validatePageStylePatch } from "@/lib/page-style-validation";
 import bcrypt from "bcryptjs";
 import slugify from "slugify";
@@ -45,10 +45,11 @@ export const PUT = withErrorHandler(async (
   { params }: { params: Promise<{ id: string }> }
 ) => {
   const { id } = await params;
-  const body = await safeJson<Record<string, unknown>>(request);
-  if (!body || typeof body !== "object" || Array.isArray(body)) {
+  const raw = await safeJson<Record<string, unknown>>(request);
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
   }
+  const body = normalizePageUpdate(raw);
 
   // Visibility change: only the page creator can change it
   if (body.visibility !== undefined) {
@@ -74,6 +75,7 @@ export const PUT = withErrorHandler(async (
   const inputCheck = validatePageUpdate(body, {
     logoUrl: access.page?.logoUrl ?? "",
     coverImage: access.page?.coverImage ?? "",
+    links: access.page?.links ?? null,
   });
   if (!inputCheck.ok) {
     return NextResponse.json({ error: inputCheck.error, field: inputCheck.field }, { status: 400 });

@@ -13,7 +13,7 @@
  */
 import { createHash, randomBytes } from "crypto";
 import { prisma } from "@/lib/prisma";
-import { openSecret, sealSecret } from "@/lib/secret-box";
+import { openSecretRotating, sealSecret } from "@/lib/secret-box";
 import { generateTotpSecret, otpauthUri, verifyTotp } from "@/lib/totp";
 import { APP_NAME } from "@/lib/constants";
 
@@ -76,7 +76,7 @@ export async function confirmMfaSetup(userId: string, code: string): Promise<str
     select: { mfaPendingSecret: true, mfaEnabledAt: true },
   });
   if (!user?.mfaPendingSecret || user.mfaEnabledAt) return null;
-  const secret = openSecret(user.mfaPendingSecret, SEED_PURPOSE);
+  const secret = openSecretRotating(user.mfaPendingSecret, SEED_PURPOSE)?.plaintext;
   if (!secret) return null;
   const step = verifyTotp(secret, code, Date.now());
   if (step === null) return null;
@@ -120,19 +120,23 @@ export async function verifyAndConsumeMfa(userId: string, code: string): Promise
     return res.count === 1 ? "recovery" : null;
   }
 
-  const secret = openSecret(user.mfaSecret, SEED_PURPOSE);
-  if (!secret) {
+  const opened = openSecretRotating(user.mfaSecret, SEED_PURPOSE);
+  if (!opened) {
     console.error("[mfa] stored seed could not be opened (key changed?) for user", userId);
     return null;
   }
-  const step = verifyTotp(secret, code, Date.now(), user.mfaLastStep);
+  const step = verifyTotp(opened.plaintext, code, Date.now(), user.mfaLastStep);
   if (step === null) return null;
   const res = await prisma.user.updateMany({
     where: {
       id: userId,
       OR: [{ mfaLastStep: null }, { mfaLastStep: { lt: step } }],
     },
-    data: { mfaLastStep: step },
+    data: {
+      mfaLastStep: step,
+      // Opened with a previous key: move it to the current one.
+      ...(opened.stale ? { mfaSecret: sealSecret(opened.plaintext, SEED_PURPOSE) } : {}),
+    },
   });
   return res.count === 1 ? "totp" : null;
 }

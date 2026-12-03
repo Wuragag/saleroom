@@ -15,6 +15,7 @@ export const MAX_TITLE_LENGTH = 200;
 export const MAX_LINKS = 20;
 export const MAX_TAGS = 30;
 export const MAX_TAG_LENGTH = 50;
+export const MAX_LINK_LABEL_LENGTH = 80;
 export const MAX_PAGE_PASSWORD_LENGTH = 200;
 
 /** Lowercase letters, digits and single hyphens; 3–80 chars. */
@@ -22,12 +23,27 @@ const SLUG_RE = /^[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9])){2,79}$/;
 
 const BLOB_HOST_SUFFIX = ".public.blob.vercel-storage.com";
 
-/** An https URL on our Vercel Blob store (where every upload route writes). */
-export function isTrustedBlobUrl(raw: unknown): raw is string {
+/**
+ * Our store's public host, from the read-write token the upload routes use
+ * (`vercel_blob_rw_<storeId>_<secret>`, parsed the way @vercel/blob does).
+ * Null when no token is configured (local dev), where any Blob host passes.
+ */
+export function blobStoreHost(token: string | undefined = process.env.BLOB_READ_WRITE_TOKEN): string | null {
+  const storeId = token?.split("_")[3];
+  return storeId && /^[A-Za-z0-9]+$/.test(storeId) ? `${storeId.toLowerCase()}${BLOB_HOST_SUFFIX}` : null;
+}
+
+/**
+ * An https URL on our Vercel Blob store (where every upload route writes) —
+ * not merely on *a* Blob store: `*.public.blob.vercel-storage.com` is every
+ * Vercel customer's.
+ */
+export function isTrustedBlobUrl(raw: unknown, storeHost: string | null = blobStoreHost()): raw is string {
   if (typeof raw !== "string" || raw.length > 2048) return false;
   try {
     const u = new URL(raw);
-    return u.protocol === "https:" && u.hostname.endsWith(BLOB_HOST_SUFFIX) && !u.username && !u.password;
+    if (u.protocol !== "https:" || u.username || u.password) return false;
+    return storeHost ? u.hostname === storeHost : u.hostname.endsWith(BLOB_HOST_SUFFIX);
   } catch {
     return false;
   }
@@ -44,6 +60,55 @@ export function isSafeLinkUrl(raw: unknown): raw is string {
   }
 }
 
+/**
+ * A link URL as the seller typed it, made usable: a bare host or path
+ * (`acme.com/demo`) gets `https://`. Anything with a scheme is left alone so
+ * validation can still refuse `javascript:` and friends.
+ */
+export function normalizeLinkUrl(raw: string): string {
+  const v = raw.trim();
+  if (!v || /^[a-z][a-z0-9+.-]*:/i.test(v)) return v;
+  return `https://${v.replace(/^\/+/, "")}`;
+}
+
+/**
+ * Bring harmless editor values into shape before validatePageUpdate, so a
+ * long title or a scheme-less link is saved (trimmed / prefixed) instead of
+ * failing the whole request — which, for the editor's combined keepalive
+ * save, would drop every other pending change too. Wrong types and unsafe
+ * values are left as they are for validation to refuse.
+ */
+export function normalizePageUpdate(body: Record<string, unknown>): Record<string, unknown> {
+  const out = { ...body };
+  if (typeof out.title === "string") out.title = out.title.slice(0, MAX_TITLE_LENGTH);
+
+  if (typeof out.tags === "string") {
+    const tags = parseJsonArray(out.tags, 8 * 1024);
+    if (tags && tags.every((t) => typeof t === "string")) {
+      const clean = [...new Set((tags as string[]).map((t) => t.trim().slice(0, MAX_TAG_LENGTH)).filter(Boolean))];
+      out.tags = JSON.stringify(clean.slice(0, MAX_TAGS));
+    }
+  }
+
+  if (typeof out.links === "string") {
+    const links = parseJsonArray(out.links, 64 * 1024);
+    if (links) {
+      out.links = JSON.stringify(
+        links.map((link) => {
+          if (!link || typeof link !== "object") return link;
+          const l = link as Record<string, unknown>;
+          return {
+            ...l,
+            ...(typeof l.label === "string" ? { label: l.label.slice(0, MAX_LINK_LABEL_LENGTH) } : {}),
+            ...(typeof l.url === "string" ? { url: normalizeLinkUrl(l.url) } : {}),
+          };
+        })
+      );
+    }
+  }
+  return out;
+}
+
 function parseJsonArray(raw: unknown, maxBytes: number): unknown[] | null {
   if (typeof raw !== "string" || Buffer.byteLength(raw, "utf8") > maxBytes) return null;
   try {
@@ -57,6 +122,8 @@ function parseJsonArray(raw: unknown, maxBytes: number): unknown[] | null {
 export interface PageUpdateCurrent {
   logoUrl: string;
   coverImage: string;
+  /** Stored links JSON: re-sending it unchanged always passes. */
+  links?: string | null;
 }
 
 export type PageUpdateCheck = { ok: true } | { ok: false; field: string; error: string };
@@ -108,14 +175,14 @@ export function validatePageUpdate(
     }
   }
 
-  if (body.links !== undefined) {
+  if (body.links !== undefined && !(current.links != null && body.links === current.links)) {
     const links = parseJsonArray(body.links, 64 * 1024);
     if (!links || links.length > MAX_LINKS) return fail("links", "Invalid links");
     for (const link of links) {
       if (!link || typeof link !== "object") return fail("links", "Invalid links");
       const { id, label, url } = link as Record<string, unknown>;
       if (typeof id !== "string" || id.length > 64) return fail("links", "Invalid links");
-      if (typeof label !== "string" || label.length > 80) return fail("links", "Invalid link label");
+      if (typeof label !== "string" || label.length > MAX_LINK_LABEL_LENGTH) return fail("links", "Invalid link label");
       // Empty while the seller is still typing; rendered only when set.
       if (url !== "" && !isSafeLinkUrl(url)) {
         return fail("links", "Links must be http(s), mailto: or tel: URLs");

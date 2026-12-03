@@ -31,3 +31,33 @@ export function safeTextStyleAttrs(attrs: unknown): { color: string } | null {
   const color = safeCssColor((attrs as { color?: unknown }).color);
   return color ? { color } : null;
 }
+
+const MAX_COL_WIDTH = 5000;
+
+/**
+ * A table cell's `colwidth` attr, kept only as an array of finite positive
+ * integers. The published renderer sums it into `style="width:…px"`, so a
+ * string entry (`"1px;position:fixed;…"`) would otherwise concatenate raw
+ * CSS into the page.
+ */
+export function safeColwidth(value: unknown): number[] | null {
+  if (!Array.isArray(value) || value.length === 0 || value.length > 100) return null;
+  const out: number[] = [];
+  for (const v of value) {
+    if (typeof v !== "number" || !Number.isInteger(v) || v <= 0 || v > MAX_COL_WIDTH) return null;
+    out.push(v);
+  }
+  return out;
+}
+
+/** Clamp colspan/rowspan to a small positive integer (the table renderer loops over colspan). */
+function safeSpan(value: unknown): number {
+  const n = typeof value === "number" ? value : Number(value);
+  return Number.isInteger(n) && n >= 1 ? Math.min(n, 50) : 1;
+}
+
+/** Rebuild tableCell/tableHeader attrs with only safe, numeric values. */
+export function safeTableCellAttrs(attrs: unknown): { colspan: number; rowspan: number; colwidth: number[] | null } {
+  const a = (attrs && typeof attrs === "object" ? attrs : {}) as Record<string, unknown>;
+  return { colspan: safeSpan(a.colspan), rowspan: safeSpan(a.rowspan), colwidth: safeColwidth(a.colwidth) };
+}

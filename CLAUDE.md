@@ -49,8 +49,10 @@ Env vars in use (all secrets, kept out of git): `DATABASE_URL`, `DIRECT_URL`
 `BLOB_READ_WRITE_TOKEN`, `RESEND_API_KEY`, `UPSTASH_REDIS_REST_URL`,
 `UPSTASH_REDIS_REST_TOKEN`, `CRON_SECRET` (Vercel Cron → `/api/cron/retention`),
 `MFA_ENCRYPTION_KEY` (optional, 32 bytes hex/base64; TOTP seeds are sealed with
-it, else with a key derived from `AUTH_SECRET` — changing either orphans
-enrolled authenticators).
+it, else with a key derived from `AUTH_SECRET`). When rotating, keep the old
+value in `MFA_ENCRYPTION_KEY_PREVIOUS` / `AUTH_SECRET_PREVIOUS` (seeds are
+re-sealed with the new key at each user's next sign-in, `lib/secret-box.ts`);
+dropping it orphans enrolled authenticators.
 
 ## Architecture
 

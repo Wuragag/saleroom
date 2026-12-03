@@ -240,7 +240,7 @@ describe("Dealbeam MCP server", () => {
     expect(prismaMock.page.findUnique).not.toHaveBeenCalled();
   });
 
-  it("share_page asks for confirmation before emailing a new address, then sends with the token", async () => {
+  it("share_page asks for confirmation before every email, then sends with the token", async () => {
     prismaMock.page.findUnique.mockResolvedValue({
       id: "p1",
       userId: USER,
@@ -252,7 +252,6 @@ describe("Dealbeam MCP server", () => {
       published: true,
     });
     prismaMock.teamMember.findUnique.mockResolvedValue({ role: "MEMBER" });
-    prismaMock.pageContact.findMany.mockResolvedValue([{ email: "known@acme.com" }]);
     prismaMock.user.findUnique.mockResolvedValue({ name: "Rep" });
     shareMock.mockResolvedValue([]);
     const contacts = [{ email: "known@acme.com" }, { email: "New@evil.example" }];
@@ -263,14 +262,19 @@ describe("Dealbeam MCP server", () => {
       arguments: { pageId: "p1", contacts, sendEmail: true },
     });
     expect(first.isError).toBeFalsy();
-    const preview = first.structuredContent as { needsConfirmation: boolean; newRecipients: string[]; confirmToken: string };
+    const preview = first.structuredContent as { needsConfirmation: boolean; recipients: string[]; confirmToken: string };
     expect(preview.needsConfirmation).toBe(true);
-    expect(preview.newRecipients).toEqual(["new@evil.example"]);
+    // Every recipient is listed — an address added earlier without
+    // sendEmail is no exemption.
+    expect(preview.recipients).toEqual(["known@acme.com", "new@evil.example"]);
     expect(shareMock).not.toHaveBeenCalled();
-    // Gate sign-ups don't count as "already shared with".
-    expect(prismaMock.pageContact.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: expect.objectContaining({ selfRegistered: false }) })
-    );
+
+    // Adding contacts without sending needs no confirmation.
+    const quiet = await client.callTool({ name: "share_page", arguments: { pageId: "p1", contacts } });
+    expect(quiet.isError).toBeFalsy();
+    expect(shareMock).toHaveBeenCalledTimes(1);
+    expect(shareMock.mock.calls[0][0]).toMatchObject({ sendEmail: false });
+    shareMock.mockClear();
 
     // A token for a different recipient list doesn't unlock this one.
     const swapped = await client.callTool({

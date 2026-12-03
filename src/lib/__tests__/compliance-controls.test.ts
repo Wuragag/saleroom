@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/prisma", () => ({ prisma: {} }));
 
 import { base32Decode, base32Encode, hotp, otpauthUri, totpCode, verifyTotp } from "../totp";
-import { openSecret, sealSecret, secretBoxKey } from "../secret-box";
+import { openSecret, openSecretRotating, sealSecret, secretBoxKey, secretBoxKeys } from "../secret-box";
 import { checkPassword, PASSWORD_MIN_LENGTH } from "../password-policy";
 import { retentionCutoffs, RETENTION_DAYS } from "../retention";
 import { sessionPastAbsoluteLifetime, SESSION_ABSOLUTE_MAX_MS } from "../session-policy";
@@ -76,6 +76,18 @@ describe("secret box", () => {
     const other = secretBoxKey({ AUTH_SECRET: "another" } as unknown as NodeJS.ProcessEnv);
     expect(openSecret(box, "p", other)).toBeNull();
     expect(openSecret("garbage", "p", key)).toBeNull();
+  });
+
+  it("still opens seeds after AUTH_SECRET rotation or a new MFA_ENCRYPTION_KEY, flagged stale", () => {
+    const env = (v: Record<string, string>) => v as unknown as NodeJS.ProcessEnv;
+    const box = sealSecret("seed", "p", key);
+    const rotated = secretBoxKeys(env({ AUTH_SECRET: "new-secret", AUTH_SECRET_PREVIOUS: "test-secret" }));
+    expect(openSecretRotating(box, "p", rotated)).toEqual({ plaintext: "seed", stale: true });
+    const explicit = secretBoxKeys(env({ AUTH_SECRET: "test-secret", MFA_ENCRYPTION_KEY: "ab".repeat(32) }));
+    expect(openSecretRotating(box, "p", explicit)).toEqual({ plaintext: "seed", stale: true });
+    const fresh = sealSecret("seed", "p", explicit[0]);
+    expect(openSecretRotating(fresh, "p", explicit)).toEqual({ plaintext: "seed", stale: false });
+    expect(openSecretRotating(box, "p", secretBoxKeys(env({ AUTH_SECRET: "unrelated" })))).toBeNull();
   });
 
   it("uses MFA_ENCRYPTION_KEY when set and validates its length", () => {

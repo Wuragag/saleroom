@@ -41,6 +41,7 @@ export const AUDIT_ACTIONS = [
   "account.deleted",
   "account.data_exported",
   "page.deleted",
+  "page.shared_by_assistant",
   "deal.deleted",
   // Privileged
   "impersonation.token_issued",
@@ -138,10 +139,27 @@ export async function auditSession(
   extra: { targetUserId?: string | null; teamId?: string | null; meta?: Record<string, unknown> } = {}
 ): Promise<void> {
   const actor = auditActor(session);
+  // The JWT's teamId is only refreshed at sign-in: read the current team, so
+  // a member who moved teams isn't logged (IP, user agent) under the old one.
+  let teamId = extra.teamId;
+  if (teamId === undefined) {
+    try {
+      const m = actor.actorId
+        ? await prisma.teamMember.findFirst({
+            where: { userId: actor.actorId },
+            select: { teamId: true },
+            orderBy: { createdAt: "asc" },
+          })
+        : null;
+      teamId = m?.teamId ?? null;
+    } catch {
+      teamId = null;
+    }
+  }
   await recordAudit({
     actorId: actor.actorId,
     actorEmail: actor.actorEmail,
-    teamId: extra.teamId !== undefined ? extra.teamId : actor.teamId,
+    teamId,
     targetUserId: extra.targetUserId ?? null,
     request,
     action,

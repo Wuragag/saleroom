@@ -4,6 +4,7 @@ import { APP_NAME } from "@/lib/constants";
 import { getAccentColor, getBgHex } from "@/lib/page-styles";
 import { isDarkBackground } from "@/lib/pub-theme";
 import { hexAlpha } from "@/lib/pub-color";
+import { isTrustedBlobUrl } from "@/lib/page-update-input";
 
 /**
  * Link-preview image for shared pages: the page's own background, accent
@@ -24,14 +25,7 @@ export const revalidate = 60;
  * remotePatterns (next.config.mjs).
  */
 function trustedImageUrl(raw: string | null): string | null {
-  if (!raw) return null;
-  try {
-    const u = new URL(raw);
-    if (u.protocol !== "https:") return null;
-    return u.hostname.endsWith(".public.blob.vercel-storage.com") ? raw : null;
-  } catch {
-    return null;
-  }
+  return isTrustedBlobUrl(raw) ? raw : null;
 }
 
 export default async function OgImage({

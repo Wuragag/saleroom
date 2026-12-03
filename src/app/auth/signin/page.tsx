@@ -112,7 +112,7 @@ function SignInForm() {
       } else if (res?.code === "mfa_invalid") {
         setLoading(false);
         setOtp("");
-        setError("That code didn't work. Enter the current code from your authenticator app, or a recovery code.");
+        setError("That code didn't work. Enter the current code from your authenticator app (each code works once, so wait for a new one if you just used it), or a recovery code.");
       } else if (res?.error) {
         setLoading(false);
         setNeedsOtp(false);

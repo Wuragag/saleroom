@@ -74,8 +74,8 @@ custom cryptography, `Math.random()` for secrets.
 
 | Secret | Used for | Stored in | Rotation |
 |---|---|---|---|
-| `AUTH_SECRET` / `NEXTAUTH_SECRET` | Session JWTs; HMAC signers above; MFA key fallback | Vercel env (Production) | On suspected exposure; annually [DECISION]. Rotation signs out all users and invalidates outstanding impersonation, page-gate and buyer write tokens |
-| `MFA_ENCRYPTION_KEY` | Encrypts TOTP secrets | Vercel env | On suspected exposure; requires re-encryption of stored secrets (procedure [OWNER]) or forced MFA re-enrolment |
+| `AUTH_SECRET` / `NEXTAUTH_SECRET` | Session JWTs; HMAC signers above; MFA key fallback | Vercel env (Production) | On suspected exposure; annually [DECISION]. Rotation signs out all users and invalidates outstanding impersonation, page-gate and buyer write tokens. If TOTP seeds use the derived key, set the old value as `AUTH_SECRET_PREVIOUS` until users have signed in again |
+| `MFA_ENCRYPTION_KEY` | Encrypts TOTP secrets | Vercel env | On suspected exposure. Set the new key and move the old one to `MFA_ENCRYPTION_KEY_PREVIOUS`; each seed is re-sealed with the new key at the user's next TOTP sign-in (`openSecretRotating` in `src/lib/secret-box.ts`). Remove the previous key after the transition window; users who have not signed in by then re-enrol |
 | `CRON_SECRET` | Authenticates the retention cron | Vercel env | Annually |
 | `DATABASE_URL`, `DIRECT_URL` | Neon | Vercel env | Annually and on staff departure with access |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | Billing | Vercel env | Annually; restricted keys where possible |

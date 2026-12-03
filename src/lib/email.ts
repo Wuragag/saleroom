@@ -176,6 +176,20 @@ export async function sendPasswordChangedEmail(email: string): Promise<void> {
   );
 }
 
+export async function sendMfaDisabledEmail(email: string): Promise<void> {
+  await deliver(
+    "MFA Disabled",
+    email,
+    `Two-factor authentication was turned off on your ${APP_NAME} account`,
+    layout({
+      heading: "Two-factor authentication was turned off",
+      body: `Two-factor authentication was just turned off for your ${escapeHtml(APP_NAME)} account,
+        and every session was signed out.`,
+      footer: "If you didn&#39;t ask for this, reset your password right away and contact support.",
+    })
+  );
+}
+
 export async function sendSharePageEmail(
   email: string,
   pageUrl: string,

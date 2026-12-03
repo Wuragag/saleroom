@@ -119,7 +119,7 @@ export function MfaSettings() {
 
   async function finishCodes(reauth: boolean) {
     if (reauth) {
-      toast.success("Two-factor authentication is on. Sign in again with your code.");
+      toast.success("Two-factor authentication is on. Sign in again with the next code your app shows.");
       await signOut({ callbackUrl: "/auth/signin" });
       return;
     }
@@ -279,7 +279,8 @@ export function MfaSettings() {
                 <DialogTitle>Save your recovery codes</DialogTitle>
                 <DialogDescription>
                   If you lose your phone, each of these codes signs you in once instead of an authenticator code. Store
-                  them somewhere safe — they won&apos;t be shown again.
+                  them somewhere safe — they won&apos;t be shown again. When you sign in again, wait for your app to
+                  show a new code: the one you just used won&apos;t work twice.
                 </DialogDescription>
               </DialogHeader>
               <div className="grid grid-cols-2 gap-2 rounded-lg border border-border bg-muted p-3 font-mono text-sm text-foreground">

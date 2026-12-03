@@ -11,7 +11,7 @@ import {
 } from "./page-styles";
 import { detectProvider } from "./embed-utils";
 import { isSafeLinkUrl, isTrustedBlobUrl } from "./page-update-input";
-import { safeTextStyleAttrs } from "./safe-css";
+import { safeTableCellAttrs, safeTextStyleAttrs } from "./safe-css";
 
 /**
  * Shared AI page-generation helpers, used by:
@@ -325,6 +325,10 @@ function sanitizeNode(node: any, opts?: SanitizeDocOptions): any | null {
     out.attrs = { ...node.attrs };
   }
   switch (node.type) {
+    case "tableCell":
+    case "tableHeader":
+      if (out.attrs) out.attrs = safeTableCellAttrs(out.attrs);
+      break;
     case "heading": {
       const level = Number(out.attrs?.level);
       out.attrs = { level: Math.min(3, Math.max(1, isNaN(level) ? 2 : level)) };

@@ -358,6 +358,21 @@ we run 15.5.29), arXiv 2608.00150 and 2608.20963.
 | R12 | MCP tool errors leaked Prisma messages; AI/upload limits keyed per user+IP | Generic tool errors; per-user keys; per-IP pre-auth MCP limit | bc987ea |
 | R13 | Production advisories: DOMPurify, happy-dom (host code execution), zod, postcss | Upgraded; nodeName shim keeps DOMPurify sanitizing under happy-dom | f59da3b |
 
+### Final review of the round (independent pass)
+
+| # | Finding | Fix |
+|---|---|---|
+| F1 | Table `colwidth` strings concatenated into `style="width:…px"`: CSS injection on published pages, also via AI/import (bypassed `standardNodesOnly` and the media allowlist); huge `colspan` looped the renderer | `safeColwidth` / `safeTableCellAttrs` (`lib/safe-css.ts`) on render (`pub-html.ts` `cleanNode`, `pub-nodes.ts`) and in `sanitizeDoc` |
+| F2 | MCP `share_page` confirmation bypass: add a contact without `sendEmail`, then email it as "already shared" | Confirmation for every email; `page.shared_by_assistant` audit; limitation (token returns to the model) documented in `docs/MCP.md` |
+| F3 | One admin could reset another admin's MFA + password and sign in as them | Admin console refuses MFA/password resets on admin accounts (and on oneself); the user is emailed on either reset |
+| F4 | Page PUT validation rejected scheme-less link URLs, long titles/labels/tags; one bad field dropped the editor's whole keepalive save | `normalizePageUpdate` (prefix `https://`, trim to limits); unchanged stored links pass; input `maxLength`; tag save checks `res.ok` |
+| F5 | Share-email daily cap was check-then-act | Per-email atomic `limit()`; sending stops once spent; `emailed` per recipient |
+| F6 | Image-host allowlist accepted every Vercel customer's Blob store | Pinned to our store id from `BLOB_READ_WRITE_TOKEN` (`blobStoreHost`); OG image uses the same check |
+| F7 | Rotating `AUTH_SECRET` broke every authenticator | Previous-key fallback with lazy re-seal (`secretBoxKeys`, `openSecretRotating`) |
+| F8 | Code just used to enrol is refused at the next sign-in (replay protection) | Kept; UI tells the user to wait for the next code |
+| F9 | Pre-migration gate sign-ups default to `selfRegistered = false` | Accepted: no reliable marker in old rows; MCP no longer relies on it (F2) |
+| F10 | `auditSession` took `teamId` from the JWT (stale after a team move) | Current team read from the DB |
+
 Compliance controls added (2535bd9): TOTP MFA (required for admins), full
 audit trail with admin/team views, retention cron, password and session
 policies, security CI (npm audit, gitleaks, CodeQL, Dependabot). The

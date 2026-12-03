@@ -101,7 +101,8 @@ Email/password authentication via NextAuth v5 with a JWT session strategy.
   first valid code; 10 single-use recovery codes are shown once and stored as
   SHA-256 hashes. The seed is sealed with AES-256-GCM
   ([`secret-box`](../src/lib/secret-box.ts); key `MFA_ENCRYPTION_KEY`, else
-  HKDF from `AUTH_SECRET`), used time steps can't be replayed, and sign-in
+  HKDF from `AUTH_SECRET`; previous keys via `MFA_ENCRYPTION_KEY_PREVIOUS` /
+  `AUTH_SECRET_PREVIOUS`, re-sealed on next sign-in), used time steps can't be replayed, and sign-in
   asks for the code after a correct password (`mfa_required` /
   `mfa_invalid`). Turning MFA on/off needs password + code and signs every
   session out. Required for the admin console.

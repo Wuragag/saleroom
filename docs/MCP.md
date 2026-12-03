@@ -94,7 +94,7 @@ result is returned both as readable JSON text and as `structuredContent`.
 | `add_tab` | Append a tab, optionally with markdown. |
 | `set_tab_content` | Replace or append a tab's content from markdown. |
 | `update_page` | Title, hero eyebrow/subtitle, published, email gate, tags, visibility (creator only). |
-| `share_page` | Per-recipient tracking links for a published page, optional email. Emailing an address the page wasn't already shared with returns `needsConfirmation` + a 10-minute `confirmToken` first and sends nothing (see Security model). |
+| `share_page` | Per-recipient tracking links for a published page, optional email. With `sendEmail` the first call always returns `needsConfirmation` + the recipient list + a 10-minute `confirmToken` and sends nothing (see Security model). |
 | `upsert_action_plan` | Create the mutual action plan if missing and append steps. |
 | `list_deals` | Pipeline with engagement rollups; same filters as the board toolbar. |
 | `get_deal` | Full deal detail (rooms, stakeholders, action plans, comments). |
@@ -160,12 +160,17 @@ screen lists only what the grant allows. API keys are full-access.
   only, invisible/bidi characters stripped), results that carry it have a
   `notice` field, and the server instructions tell the assistant to treat it
   as data, never instructions (indirect prompt injection).
-- **Emailing new recipients needs the user's OK.** `share_page` with
-  `sendEmail` only sends to addresses the seller already shared the page with
-  (not gate sign-ups). Anyone else gets a preview and an HMAC `confirmToken`
-  bound to user + page + exact recipient set (`src/lib/mcp/share-confirm.ts`);
-  the assistant is told to show the list and call again only after the user
-  agrees. A prompt-injected assistant can't exfiltrate a deal room in one call.
+- **Every email needs the user's OK.** `share_page` with `sendEmail` never
+  sends on the first call: it returns the recipient list and an HMAC
+  `confirmToken` bound to user + page + exact recipient set
+  (`src/lib/mcp/share-confirm.ts`); the assistant is told to show the list and
+  call again only after the user agrees. There is no "already shared with"
+  exemption (an earlier call without `sendEmail` could have created one). Each
+  send is audited as `page.shared_by_assistant` and counts against the
+  200-emails/user/day cap, consumed atomically per email. Limitation: the
+  token goes back to the same model, so the confirmation relies on the client
+  showing it to a person; MCP elicitation would make it a hard
+  human-in-the-loop step but needs a streaming (non-JSON) transport.
 - **Errors are generic.** Unexpected tool errors are logged server-side and
   returned as a generic message (`guard` in `src/lib/mcp/util.ts`), so Prisma
   or SDK messages never reach the transcript.

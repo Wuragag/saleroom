@@ -48,6 +48,8 @@ export interface SharedContact {
   refToken: string;
   /** Absolute tracking link for this recipient. */
   link: string;
+  /** Whether a share email went out (false without sendEmail, or once the daily cap ran out). */
+  emailed: boolean;
 }
 
 export interface SharePageOptions {
@@ -90,6 +92,7 @@ export async function sharePageWithContacts(
   // Sharing a room with someone is a capture moment — mirror each recipient
   // into the canonical Contacts book (fire-safe, never blocks the share).
   const crmScope = { teamId: page.teamId, userId: page.userId };
+  let capReached = false;
 
   for (const input of inputs) {
     const email = input.email?.trim().toLowerCase();
@@ -135,10 +138,16 @@ export async function sharePageWithContacts(
       name: contact.name,
       refToken: contact.refToken,
       link,
+      emailed: false,
     });
 
-    if (opts.sendEmail) {
-      await shareEmailLimiter.limit(emailKey);
+    // The up-front check is a read; this consume is the atomic part, so
+    // parallel shares can't overrun the cap — once it's spent, no more mail.
+    if (opts.sendEmail && !capReached && !(await shareEmailLimiter.limit(emailKey)).success) {
+      capReached = true;
+      console.warn(`[share] daily email cap reached for ${emailKey}; remaining emails not sent`);
+    }
+    if (opts.sendEmail && !capReached) {
       try {
         await sendSharePageEmail(
           email,
@@ -147,6 +156,7 @@ export async function sharePageWithContacts(
           opts.senderName,
           contact.name ?? undefined
         );
+        created[created.length - 1].emailed = true;
       } catch (err) {
         console.error(`[share] Failed to send email to ${email}:`, err);
       }

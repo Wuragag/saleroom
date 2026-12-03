@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { isSafeLinkUrl, isTrustedBlobUrl, validatePageUpdate } from "../page-update-input";
+import {
+  blobStoreHost,
+  isSafeLinkUrl,
+  isTrustedBlobUrl,
+  normalizeLinkUrl,
+  normalizePageUpdate,
+  validatePageUpdate,
+} from "../page-update-input";
 
 const BLOB = "https://abc123.public.blob.vercel-storage.com/logos/p1-x.png";
 const current = { logoUrl: "data:image/png;base64,AAAA", coverImage: "" };
@@ -14,6 +21,20 @@ describe("isTrustedBlobUrl", () => {
     expect(isTrustedBlobUrl("https://u:p@abc.public.blob.vercel-storage.com/x.png")).toBe(false);
     expect(isTrustedBlobUrl("javascript:alert(1)")).toBe(false);
     expect(isTrustedBlobUrl(42)).toBe(false);
+  });
+});
+
+describe("blob store pinning", () => {
+  it("derives our store host from the read-write token", () => {
+    expect(blobStoreHost("vercel_blob_rw_AbC123_secretpart")).toBe("abc123.public.blob.vercel-storage.com");
+    expect(blobStoreHost(undefined)).toBeNull();
+    expect(blobStoreHost("garbage")).toBeNull();
+  });
+
+  it("accepts only our store when one is configured", () => {
+    const ours = "abc123.public.blob.vercel-storage.com";
+    expect(isTrustedBlobUrl(BLOB, ours)).toBe(true);
+    expect(isTrustedBlobUrl("https://othertenant.public.blob.vercel-storage.com/x.png", ours)).toBe(false);
   });
 });
 
@@ -69,5 +90,40 @@ describe("validatePageUpdate", () => {
     expect(ok({ slug: "Has Spaces" })).toBe(false);
     expect(ok({ slug: "ab" })).toBe(false);
     expect(ok({ slug: "q3-proposal-ab12" })).toBe(true);
+  });
+});
+
+describe("normalizePageUpdate", () => {
+  const links = (arr: unknown[]) => JSON.stringify(arr);
+
+  it("prefixes scheme-less link URLs and keeps real schemes", () => {
+    expect(normalizeLinkUrl("acme.com/demo")).toBe("https://acme.com/demo");
+    expect(normalizeLinkUrl("  https://a.co ")).toBe("https://a.co");
+    expect(normalizeLinkUrl("mailto:a@b.co")).toBe("mailto:a@b.co");
+    expect(normalizeLinkUrl("javascript:alert(1)")).toBe("javascript:alert(1)");
+    expect(normalizeLinkUrl("")).toBe("");
+  });
+
+  it("turns harmless editor values into valid ones", () => {
+    const body = normalizePageUpdate({
+      title: "x".repeat(500),
+      tags: JSON.stringify(["  q3 ", "t".repeat(80), "q3"]),
+      links: links([{ id: "l1", label: "L".repeat(200), url: "acme.com" }]),
+    });
+    expect((body.title as string).length).toBe(200);
+    expect(JSON.parse(body.tags as string)).toEqual(["q3", "t".repeat(50)]);
+    expect(JSON.parse(body.links as string)[0]).toMatchObject({ label: "L".repeat(80), url: "https://acme.com" });
+    expect(validatePageUpdate(body, current).ok).toBe(true);
+  });
+
+  it("still refuses unsafe schemes and wrong types after normalising", () => {
+    const evil = normalizePageUpdate({ links: links([{ id: "l", label: "x", url: "javascript:alert(1)" }]) });
+    expect(validatePageUpdate(evil, current).ok).toBe(false);
+    expect(validatePageUpdate(normalizePageUpdate({ title: { $ne: "" } }), current).ok).toBe(false);
+  });
+
+  it("lets the stored links value through unchanged", () => {
+    const stored = links([{ id: "l", label: "x", url: "javascript:void(0)" }]);
+    expect(validatePageUpdate({ links: stored }, { ...current, links: stored }).ok).toBe(true);
   });
 });

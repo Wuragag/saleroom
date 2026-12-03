@@ -8,6 +8,7 @@ import { Node, mergeAttributes } from "@tiptap/core";
 import { TextStyle } from "@tiptap/extension-text-style";
 import { Color } from "@tiptap/extension-color";
 import { detectProvider } from "./embed-utils";
+import { safeColwidth } from "./safe-css";
 
 /**
  * Server-side Tiptap node definitions for the published page pipeline.
@@ -66,10 +67,12 @@ const PubTable = Table.extend({
 });
 
 function cellWidthAttrs(
-  colwidth: number[] | null | undefined,
+  rawColwidth: unknown,
   HTMLAttributes: Record<string, unknown>
 ) {
-  if (!colwidth?.length) return HTMLAttributes;
+  // Only integers reach the style string (see safeColwidth).
+  const colwidth = safeColwidth(rawColwidth);
+  if (!colwidth) return HTMLAttributes;
   const width = colwidth.reduce((a, b) => a + b, 0);
   return mergeAttributes(HTMLAttributes, {
     style: `width:${width}px;min-width:${width}px;`,

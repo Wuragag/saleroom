@@ -2,7 +2,7 @@ import { getSchema } from "@tiptap/core";
 import type { JSONContent } from "@tiptap/core";
 import { DOMSerializer, Node as PMNode, type Schema } from "@tiptap/pm/model";
 import { Window } from "happy-dom";
-import { safeTextStyleAttrs } from "./safe-css";
+import { safeTableCellAttrs, safeTextStyleAttrs } from "./safe-css";
 import createDOMPurify from "dompurify";
 import {
   buildPubExtensions,
@@ -112,6 +112,10 @@ function cleanNode(node: unknown, schema: Schema, dropped: string[]): JsonNode |
     return null;
   }
   const out: JsonNode = { ...n };
+  if ((type === "tableCell" || type === "tableHeader") && n.attrs !== undefined) {
+    // colwidth becomes inline CSS and colspan a render loop: numbers only.
+    out.attrs = safeTableCellAttrs(n.attrs);
+  }
   if (Array.isArray(n.marks)) {
     out.marks = n.marks
       .filter(
