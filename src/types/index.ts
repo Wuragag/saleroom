@@ -103,6 +103,9 @@ export interface SyncedBlockListItem {
 
 // ──── Buyer Analytics types ────
 
+export type { BuyingCommittee, CommitteeMember } from "@/lib/deal-committee";
+import type { BuyingCommittee } from "@/lib/deal-committee";
+
 // Single source: the scoring module owns the label union.
 export type { IntentLabel } from "@/lib/engagement-score";
 import type { IntentLabel } from "@/lib/engagement-score";
@@ -233,7 +236,11 @@ export type TimelineEventType =
   | "form_submitted"
   | "file_downloaded"
   | "link_shared"
-  | "map_item_completed";
+  | "map_item_completed"
+  /** A contact's personal link opened in a second browser (device / forward) */
+  | "link_forwarded"
+  /** Someone not on the contact list identified themselves at the email gate */
+  | "stakeholder_discovered";
 
 export interface TimelineEvent {
   id: string;
@@ -416,6 +423,10 @@ export interface DealDetailData {
   actionPlans: DealMapSummary[];
   comments: DealCommentData[];
   engagement: DealEngagementRollupData;
+  /** Who on the buyer side is engaged / silent / newly discovered */
+  committee: BuyingCommittee;
+  /** Last AI activity summary, if one was generated */
+  aiSummary: { text: string; generatedAt: string } | null;
   createdAt: string;
 }
 

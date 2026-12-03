@@ -43,6 +43,8 @@ import { DealRoomsCard } from "@/components/deals/deal-rooms-card";
 import { DealStakeholdersCard } from "@/components/deals/deal-stakeholders-card";
 import { DealMapCard } from "@/components/deals/deal-map-card";
 import { DealCommentsCard } from "@/components/deals/deal-comments-card";
+import { DealCommitteeCard } from "@/components/deals/deal-committee-card";
+import { DealSummaryCard } from "@/components/deals/deal-summary-card";
 import type { DealDetailData, DealOwnerData, PipelineStageData } from "@/types";
 
 interface DealDetailProps {
@@ -345,10 +347,12 @@ export function DealDetail({
       {/* ── Content ── */}
       <div className="mt-5 grid gap-5 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         <div className="space-y-5">
+          <DealSummaryCard dealId={deal.id} initial={deal.aiSummary} />
           <DealRoomsCard deal={deal} onChanged={() => router.refresh()} />
           <DealMapCard actionPlans={deal.actionPlans} />
         </div>
         <div className="space-y-5">
+          <DealCommitteeCard committee={deal.committee} />
           <DealStakeholdersCard deal={deal} onChanged={() => router.refresh()} />
           <DealCommentsCard
             dealId={deal.id}

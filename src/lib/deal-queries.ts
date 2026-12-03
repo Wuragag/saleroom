@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { accessibleDealWhere, canViewLinkedPage } from "@/lib/deal-auth";
 import { highIntentVisitorWhere, strongestIntent } from "@/lib/engagement-score";
+import { buildBuyingCommittee } from "@/lib/deal-committee";
 import {
   rollupDealEngagement,
   type DealPageEngagement,
@@ -203,7 +204,7 @@ export async function getDealDetail(
     .map((p) => p.id);
   const viewableSet = new Set(viewablePageIds);
 
-  const [{ perPage }, viewsByPage, maps, contacts] = await Promise.all([
+  const [{ perPage }, viewsByPage, maps, contacts, anonymousVisitors] = await Promise.all([
     loadPageEngagement(pageIds),
     pageIds.length
       ? prisma.pageView.groupBy({
@@ -230,17 +231,23 @@ export async function getDealDetail(
             email: true,
             name: true,
             company: true,
+            source: true,
+            signals: { where: { type: "FORWARDED" }, select: { id: true }, take: 1 },
             visitors: {
               select: {
                 lastSeenAt: true,
                 engagementScore: true,
                 ctaClicked: true,
                 pricingTabViewed: true,
+                totalSessions: true,
               },
             },
           },
         })
       : Promise.resolve([]),
+    pageIds.length
+      ? prisma.buyerVisitor.count({ where: { pageId: { in: pageIds }, contactId: null } })
+      : Promise.resolve(0),
   ]);
 
   const viewsMap = new Map(viewsByPage.map((v) => [v.pageId, v._count.id]));
@@ -324,6 +331,21 @@ export async function getDealDetail(
     deal.pages.map((p) => perPage.get(p.id) ?? emptyPageEngagement(p.id))
   );
 
+  const committee = buildBuyingCommittee({
+    stakeholders: deal.stakeholders.map((s) => ({ email: s.email, name: s.name, title: s.title })),
+    contacts: contacts.map((c) => ({
+      pageId: c.pageId,
+      email: c.email,
+      name: c.name,
+      source: c.source,
+      forwarded: c.signals.length > 0,
+      visitors: c.visitors,
+    })),
+    viewablePageIds: viewableSet,
+    anonymousVisitors,
+    now,
+  });
+
   return {
     id: deal.id,
     name: deal.name,
@@ -351,6 +373,11 @@ export async function getDealDetail(
       intent: rollup.intent,
       topScore: rollup.topScore,
     },
+    committee,
+    aiSummary:
+      deal.aiSummary && deal.aiSummaryAt
+        ? { text: deal.aiSummary, generatedAt: deal.aiSummaryAt.toISOString() }
+        : null,
     createdAt: deal.createdAt.toISOString(),
   };
 }

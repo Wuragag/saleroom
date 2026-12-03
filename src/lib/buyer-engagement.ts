@@ -12,25 +12,23 @@
  * score, so concurrent heartbeats/event batches can never leave it lower than
  * either of them computed.
  *
- * Also owns the "someone is reading your page" notification: claimed once
- * per session (notifiedAt), only once the visit is real (≥ NOTIFY_MIN_SECONDS
- * visible or a CTA click), and sent after the response.
+ * Also decides when buyer activity is worth an alert: an engaged-view alert
+ * claimed once per session (notifiedAt) once the visit is real
+ * (≥ NOTIFY_MIN_SECONDS visible, or a CTA click), and a "high intent" alert
+ * for a visitor's first CTA click (ctaAlertedAt). Delivery (email / Slack)
+ * is buyer-alerts.ts.
  */
 
-import { after } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { computeSessionScore, sessionTabSignals, visitorScoreFrom } from "@/lib/engagement-score";
-import { rateLimit } from "@/lib/rate-limit";
-import { sendViewNotificationEmail } from "@/lib/email";
+import { viewNotificationWho } from "@/lib/email";
+import { queueBuyerAlert } from "@/lib/buyer-alerts";
 import { cleanText } from "@/lib/buyer-events";
 
 /** A session this short is a bounce / link preview, not a reader. */
 export const NOTIFY_MIN_SECONDS = 10;
 /** Minimum real session age before a CTA click alone can fire the alert. */
 export const NOTIFY_CTA_MIN_SECONDS = 3;
-
-// Throttle view-notification emails: max 5 per hour per page
-const notifyLimiter = rateLimit({ limit: 5, window: "1h", prefix: "notify" });
 
 export interface EngagementRefresh {
   sessionScore: number;
@@ -61,13 +59,12 @@ export async function refreshSessionEngagement(
       visitor: {
         select: {
           totalSessions: true,
+          ctaAlertedAt: true,
           contact: { select: { name: true, email: true } },
           page: {
             select: {
               title: true,
               published: true,
-              notifyOnView: true,
-              user: { select: { email: true } },
               tabs: { select: { id: true, name: true, isPricing: true } },
             },
           },
@@ -119,59 +116,76 @@ export async function refreshSessionEngagement(
     `,
   ]);
 
-  // ── Engaged-view notification ────────────────────────────────────────────
-  const ownerEmail = page.user.email;
+  // ── Alerts (owner email / Slack, see buyer-alerts.ts) ────────────────────
+  // Two one-shot claims: an engaged-view alert per session, and a "high
+  // intent" alert for the first CTA click per visitor. When both fall due in
+  // the same refresh they go out as one view alert that lists the click.
+  if (!page.published) return { sessionScore, ctaClicked, pricingTabViewed };
   const elapsedMs = Date.now() - session.startedAt.getTime();
-  const due =
-    page.published &&
-    page.notifyOnView &&
-    !!ownerEmail &&
+  // Reported visible time is backed by real elapsed time, so a forged
+  // duration can't fire an alert the instant a link is opened. A CTA click is
+  // client-reported too (there's no server-side redirect to verify it); it
+  // needs a few real seconds of session age, which a human clicking a button
+  // they've just read always has.
+  const ctaDue =
+    ctaClicked && session.visitor.ctaAlertedAt === null && elapsedMs >= NOTIFY_CTA_MIN_SECONDS * 1000;
+  const viewDue =
     session.notifiedAt === null &&
-    // Reported visible time is backed by real elapsed time, so a forged
-    // duration can't fire the alert the instant a link is opened. A CTA click
-    // is client-reported too (there's no server-side redirect to verify it);
-    // it needs a few real seconds of session age, which a human clicking a
-    // button they've just read always has.
-    ((session.duration >= NOTIFY_MIN_SECONDS && elapsedMs >= NOTIFY_MIN_SECONDS * 1000) ||
-      (ctaClicked && elapsedMs >= NOTIFY_CTA_MIN_SECONDS * 1000));
-  if (due) {
-    // Atomic claim: concurrent heartbeats / event batches send exactly once.
-    const claimed = await prisma.buyerSession.updateMany({
-      where: { id: sessionId, notifiedAt: null },
-      data: { notifiedAt: new Date() },
-    });
-    if (claimed.count === 1) {
-      const signals: string[] = [];
-      if (ctaClicked) {
-        let label: string | null = null;
-        try {
-          label = cleanText((JSON.parse(cta.metadata) as { label?: unknown }).label, 60);
-        } catch { /* unlabeled */ }
-        signals.push(label ? `Clicked “${label}”` : "Clicked a call to action");
-      }
-      if (pricingTabViewed) signals.push("Viewed pricing");
-      if (file) signals.push("Downloaded a file");
-      if (session.isReturn) signals.push("Came back for another look");
+    ((session.duration >= NOTIFY_MIN_SECONDS && elapsedMs >= NOTIFY_MIN_SECONDS * 1000) || ctaDue);
 
-      const input = {
-        pageTitle: page.title,
-        analyticsUrl: `${appUrl}/analytics/${session.pageId}`,
-        visitorName: session.visitor.contact?.name || null,
-        visitorEmail: session.visitor.contact?.email ?? null,
-        visitNumber: Math.max(1, session.visitor.totalSessions),
-        signals,
-      };
-      const pageId = session.pageId;
-      after(async () => {
-        try {
-          const { success } = await notifyLimiter.limit(pageId);
-          if (!success) return;
-          await sendViewNotificationEmail(ownerEmail, input);
-        } catch (err) {
-          console.error("[buyer notify]", err);
-        }
-      });
-    }
+  const [viewClaim, ctaClaim] = await Promise.all([
+    viewDue
+      ? prisma.buyerSession.updateMany({
+          where: { id: sessionId, notifiedAt: null },
+          data: { notifiedAt: new Date() },
+        })
+      : null,
+    ctaDue
+      ? prisma.buyerVisitor.updateMany({
+          where: { id: session.visitorId, ctaAlertedAt: null },
+          data: { ctaAlertedAt: new Date() },
+        })
+      : null,
+  ]);
+  const sendView = viewClaim?.count === 1;
+  const sendCta = ctaClaim?.count === 1;
+  if (!sendView && !sendCta) return { sessionScore, ctaClicked, pricingTabViewed };
+
+  let ctaAction = "Clicked a call to action";
+  if (cta) {
+    try {
+      const label = cleanText((JSON.parse(cta.metadata) as { label?: unknown }).label, 60);
+      if (label) ctaAction = `Clicked “${label}”`;
+    } catch { /* unlabeled */ }
+  }
+  const who = viewNotificationWho({
+    visitorName: session.visitor.contact?.name ?? null,
+    visitorEmail: session.visitor.contact?.email ?? null,
+  });
+  const analyticsUrl = `${appUrl}/analytics/${session.pageId}`;
+
+  if (sendView) {
+    const signals: string[] = [];
+    if (ctaClicked) signals.push(ctaAction);
+    if (pricingTabViewed) signals.push("Viewed pricing");
+    if (file) signals.push("Downloaded a file");
+    if (session.isReturn) signals.push("Came back for another look");
+    queueBuyerAlert(session.pageId, {
+      kind: "view",
+      pageTitle: page.title,
+      who,
+      visitNumber: Math.max(1, session.visitor.totalSessions),
+      signals,
+      analyticsUrl,
+    });
+  } else {
+    queueBuyerAlert(session.pageId, {
+      kind: "intent",
+      pageTitle: page.title,
+      who,
+      action: ctaAction,
+      analyticsUrl,
+    });
   }
 
   return { sessionScore, ctaClicked, pricingTabViewed };

@@ -56,6 +56,7 @@ describe("Dealbeam MCP server", () => {
         "create_page",
         "fetch",
         "get_deal",
+        "get_deal_activity",
         "get_page",
         "get_page_analytics",
         "get_recent_activity",

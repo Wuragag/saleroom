@@ -90,6 +90,7 @@ export const GET = withErrorHandler(async (
       formSubmissions,
       pageEvents,
       completedMapItems,
+      signals,
     ] = await Promise.all([
       // 1. First visits (BuyerSession where isReturn=false)
       prisma.buyerSession.findMany({
@@ -188,6 +189,23 @@ export const GET = withErrorHandler(async (
             take: limit + 1,
           })
         : Promise.resolve([])),
+
+      // 8. Buyer signals (forwarded link / new stakeholder)
+      prisma.buyerSignal.findMany({
+        where: {
+          pageId,
+          ...(visitorIds
+            ? { OR: [{ visitorId: { in: visitorIds } }, { contact: { visitors: { some: { id: { in: visitorIds } } } } }] }
+            : {}),
+          ...dateFilter("createdAt"),
+        },
+        include: {
+          contact: { select: { email: true, name: true } },
+          visitor: { select: { id: true, visitorHash: true } },
+        },
+        orderBy: { createdAt: "desc" },
+        take: limit + 1,
+      }),
     ]);
 
     // ── Normalize into TimelineEvent[] ──
@@ -272,6 +290,22 @@ export const GET = withErrorHandler(async (
         visitorEmail: null,
         detail: {},
         isSeller: true,
+      });
+    }
+
+    for (const sig of signals) {
+      const forwarded = sig.type === "FORWARDED";
+      events.push({
+        id: `sg-${sig.id}`,
+        type: forwarded ? "link_forwarded" : "stakeholder_discovered",
+        timestamp: sig.createdAt.toISOString(),
+        visitorHash: sig.visitor ? sig.visitor.visitorHash.slice(0, 8) : null,
+        visitorId: sig.visitor?.id ?? null,
+        visitorEmail: sig.contact?.email ?? null,
+        detail: forwarded
+          ? { contact: sig.contact?.name || sig.contact?.email || "A contact" }
+          : { email: sig.contact?.email ?? "" },
+        isSeller: false,
       });
     }
 

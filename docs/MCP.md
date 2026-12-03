@@ -98,6 +98,7 @@ result is returned both as readable JSON text and as `structuredContent`.
 | `upsert_action_plan` | Create the mutual action plan if missing and append steps. |
 | `list_deals` | Pipeline with engagement rollups; same filters as the board toolbar. |
 | `get_deal` | Full deal detail (rooms, stakeholders, action plans, comments). |
+| `get_deal_activity` | Deal brief for summarizing: committee coverage (engaged / silent / newly discovered people), room engagement, overdue action-plan items, last 14 days of buyer activity, plus the cached in-app AI summary. Buyer-typed text is flagged as data. |
 | `create_deal` | New deal (owner = you); stage by id or name; optional page link. |
 | `update_deal` | Rename, company, value, close date, stage move, WON/LOST/OPEN. |
 | `add_deal_comment` | Team-only note. |

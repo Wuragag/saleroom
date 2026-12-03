@@ -71,4 +71,6 @@ export const TIMELINE_EVENT_CONFIG: Record<TimelineEventType, TimelineEventConfi
   file_downloaded:      { icon: "Download",      label: "Downloaded file",     colorClass: "text-warning" },
   link_shared:          { icon: "Share2",        label: "Link shared",         colorClass: "text-info" },
   map_item_completed:   { icon: "CheckSquare",   label: "MAP item completed",  colorClass: "text-success" },
+  link_forwarded:       { icon: "Forward",       label: "Possibly forwarded",  colorClass: "text-warning" },
+  stakeholder_discovered: { icon: "UserRoundPlus", label: "New stakeholder",   colorClass: "text-success" },
 };

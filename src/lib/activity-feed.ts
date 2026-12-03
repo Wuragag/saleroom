@@ -42,6 +42,10 @@ export function activityPredicate(item: ActivityFeedItem): string {
       return `submitted the form on ${page}`;
     case "map_item_completed":
       return `completed a next step on ${page}`;
+    case "link_forwarded":
+      return `had their link to ${page} opened on another device — possibly forwarded`;
+    case "stakeholder_discovered":
+      return `joined ${page} as a new stakeholder`;
     // Types not surfaced in the workspace feed, kept exhaustive for safety.
     case "tab_viewed":
       return `viewed a section of ${page}`;
@@ -66,7 +70,10 @@ export function activityDotClass(type: TimelineEventType): string {
     case "form_submitted":
     case "cta_clicked":
     case "map_item_completed":
+    case "stakeholder_discovered":
       return "bg-success";
+    case "link_forwarded":
+      return "bg-warning";
     case "file_downloaded":
       return "bg-warning";
     default:

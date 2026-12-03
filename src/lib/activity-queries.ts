@@ -45,7 +45,7 @@ export async function listWorkspaceActivity(
     },
   } as const;
 
-  const [sessions, buyerEvents, formSubmissions, completedMapItems] =
+  const [sessions, buyerEvents, formSubmissions, completedMapItems, signals] =
     await Promise.all([
       // Visits (first + return) — the "viewed / came back to" rows.
       prisma.buyerSession.findMany({
@@ -102,6 +102,19 @@ export async function listWorkspaceActivity(
         orderBy: { updatedAt: "desc" },
         take: perSource,
       }),
+      // Forwarded links + newly discovered stakeholders.
+      prisma.buyerSignal.findMany({
+        where: { pageId: { in: pageIds }, createdAt: { gte: since } },
+        select: {
+          id: true,
+          pageId: true,
+          type: true,
+          createdAt: true,
+          contact: { select: { email: true, name: true } },
+        },
+        orderBy: { createdAt: "desc" },
+        take: perSource,
+      }),
     ]);
 
   const items: ActivityFeedItem[] = [];
@@ -155,6 +168,18 @@ export async function listWorkspaceActivity(
       actorEmail: email,
       actorHash: null,
       detail: email ? { email } : {},
+    });
+  }
+
+  for (const sig of signals) {
+    pushItem(sig.pageId, {
+      id: `sg-${sig.id}`,
+      type: sig.type === "FORWARDED" ? "link_forwarded" : "stakeholder_discovered",
+      timestamp: sig.createdAt.toISOString(),
+      actorName: sig.contact?.name ?? null,
+      actorEmail: sig.contact?.email ?? null,
+      actorHash: null,
+      detail: {},
     });
   }
 

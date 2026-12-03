@@ -6,6 +6,8 @@ import { rateLimit, getClientIp } from "@/lib/rate-limit";
 import { upsertContactFromActivity } from "@/lib/contacts";
 import { withErrorHandler } from "@/lib/api-error";
 import { hashVisitorId, isPlausibleVisitorId } from "@/lib/visitor-hash";
+import { isInternalViewer } from "@/lib/internal-viewer";
+import { queueBuyerAlert } from "@/lib/buyer-alerts";
 
 const limiter = rateLimit({ limit: 10, window: "60s" });
 
@@ -43,6 +45,7 @@ export const POST = withErrorHandler(async (
         published: true,
         teamId: true,
         userId: true,
+        title: true,
       },
     });
 
@@ -60,7 +63,12 @@ export const POST = withErrorHandler(async (
       { email, name }
     );
 
-    // Upsert the contact
+    // Upsert the contact. A row created here is someone the seller never
+    // added — a newly discovered stakeholder (source GATE).
+    const existing = await prisma.pageContact.findUnique({
+      where: { pageId_email: { pageId, email } },
+      select: { id: true },
+    });
     const contact = await prisma.pageContact.upsert({
       where: { pageId_email: { pageId, email } },
       update: { ...(name ? { name } : {}) },
@@ -68,9 +76,27 @@ export const POST = withErrorHandler(async (
         pageId,
         email,
         name,
+        source: "GATE",
         refToken: nanoid(12),
       },
     });
+    if (!existing) {
+      // Gated pages are where buyers forward the link to colleagues; the
+      // seller's own team opening it isn't a stakeholder.
+      const internal = await isInternalViewer(page);
+      if (!internal) {
+        await prisma.buyerSignal.create({
+          data: { pageId, type: "NEW_STAKEHOLDER", contactId: contact.id },
+        });
+        queueBuyerAlert(pageId, {
+          kind: "new_stakeholder",
+          pageTitle: page.title,
+          who: name || email,
+          email,
+          analyticsUrl: `${req.nextUrl.origin}/analytics/${pageId}`,
+        });
+      }
+    }
 
     // The buyer just identified themselves in this browser: attach the
     // anonymous visitor record their earlier visits created (only if it has no

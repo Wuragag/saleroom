@@ -17,6 +17,7 @@ import { rateLimit, getClientIp } from "@/lib/rate-limit";
 import { withErrorHandler } from "@/lib/api-error";
 import { isBotUserAgent } from "@/lib/bot-detect";
 import { isInternalViewer } from "@/lib/internal-viewer";
+import { queueBuyerAlert } from "@/lib/buyer-alerts";
 
 // 30-minute inactivity window (ms)
 const SESSION_TIMEOUT_MS = 30 * 60 * 1000;
@@ -54,6 +55,7 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
       where: { id: pageId },
       select: {
         published: true,
+        title: true,
         userId: true,
         teamId: true,
       },
@@ -70,13 +72,15 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
 
     // Resolve refToken to a contactId (if valid)
     let contactId: string | null = null;
-    if (refToken) {
+    let contactLabel = "";
+    if (typeof refToken === "string" && refToken) {
       const contact = await prisma.pageContact.findUnique({
         where: { refToken },
-        select: { id: true, pageId: true },
+        select: { id: true, pageId: true, name: true, email: true },
       });
       if (contact?.pageId === pageId) {
         contactId = contact.id;
+        contactLabel = contact.name?.trim() || contact.email;
       }
     }
 
@@ -157,8 +161,33 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
         data: { totalSessions: { increment: 1 } },
       });
 
-      return { session, visitor, isNew: true };
+      // Forward detection: a contact's personal link opened by a browser this
+      // page has never seen, while that contact already has a visitor here —
+      // a second device, or the link was forwarded to a colleague.
+      let forwarded = false;
+      if (visitor.totalSessions === 0 && visitor.contactId) {
+        const others = await tx.buyerVisitor.count({
+          where: { contactId: visitor.contactId, pageId, id: { not: visitor.id } },
+        });
+        if (others > 0) {
+          await tx.buyerSignal.create({
+            data: { pageId, type: "FORWARDED", contactId: visitor.contactId, visitorId: visitor.id },
+          });
+          forwarded = true;
+        }
+      }
+
+      return { session, visitor, isNew: true, forwarded };
     });
+
+    if (result.isNew && "forwarded" in result && result.forwarded) {
+      queueBuyerAlert(pageId, {
+        kind: "forwarded",
+        pageTitle: page.title,
+        who: contactLabel || "A contact",
+        analyticsUrl: `${req.nextUrl.origin}/analytics/${pageId}`,
+      });
+    }
 
     // The "someone is reading your page" alert is sent from the heartbeat
     // once the visit is real (≥10s visible or a CTA click) — see

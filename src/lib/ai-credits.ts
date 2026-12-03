@@ -14,6 +14,7 @@ export const AI_CREDIT_COSTS = {
   buildTab: 2,
   edit: 2,
   import: 3,
+  dealSummary: 1,
 } as const;
 
 export type AiCreditAction = keyof typeof AI_CREDIT_COSTS;

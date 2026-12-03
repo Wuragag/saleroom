@@ -334,13 +334,43 @@ Deep, identity-aware engagement on published pages:
 - **Sessions** (`BuyerSession`) — visible-time duration, return-visit detection,
   per-session engagement score. Sessions resumed within 30 minutes are seeded
   with their accumulated duration/tab state so heartbeats never reset totals.
-- **View notifications** — opt-in per page (`Page.notifyOnView`, toggle in the
-  share modal): the owner gets an email once a visit is real — ≥10s visible
-  (and ≥10s wall-clock) or a CTA click — not on every bounce. Claimed once per
-  session (`BuyerSession.notifiedAt`), throttled to 5/hour per page, sent
-  post-response via `after()`. The email names the contact when known, the
-  visit number and the signals so far, and deep-links the page's analytics
-  ([`src/lib/buyer-engagement.ts`](../src/lib/buyer-engagement.ts)).
+- **Buyer alerts** — one alert vocabulary for every channel
+  ([`src/lib/buyer-alerts-format.ts`](../src/lib/buyer-alerts-format.ts), pure +
+  tested; dispatch in [`src/lib/buyer-alerts.ts`](../src/lib/buyer-alerts.ts),
+  post-response via `after()`):
+  - *Engaged view* — once a visit is real (≥10s visible and ≥10s wall-clock, or
+    a CTA click), claimed once per session (`BuyerSession.notifiedAt`). Names the
+    contact when known, the visit number and the signals so far.
+  - *High intent* — a visitor's first CTA click (`BuyerVisitor.ctaAlertedAt`),
+    sent even when the session's view alert already went out.
+  - *Link forwarded* / *New stakeholder* — see buyer signals below.
+  Owner **email** when the page's view notifications are on (`Page.notifyOnView`,
+  toggle in the share modal), throttled to 5/hour per page. **Slack** (Settings
+  → Integrations, `SlackIntegration`): an incoming-webhook URL per team (team
+  OWNER edits; teamless users own theirs) with per-kind toggles (engaged visits /
+  high-intent actions / new people), Block Kit message with an "Open analytics"
+  button, "Send test" button, 30/hour per page. Only genuine
+  `https://hooks.slack.com/services/…` URLs are accepted (no SSRF), the URL is
+  shown masked, and all buyer text is mrkdwn-escaped (a buyer named
+  `<!channel>` can't ping a channel).
+- **Buyer signals** (`BuyerSignal`) — people the seller didn't know about:
+  - `FORWARDED` — a contact's personal (`?ref=`) link opened in a browser that
+    hasn't seen the page before while that contact already has a visitor there
+    ([`/api/buyer/session`](../src/app/api/buyer/session/route.ts)).
+  - `NEW_STAKEHOLDER` — someone new identifies at the email gate (created as a
+    `PageContact` with `source = "GATE"`; internal team viewers excluded).
+  Both appear in the activity timeline, raise an alert, and feed the daily
+  digest and the deal's buying committee.
+- **Daily digest** ([`/api/cron/digest`](../src/app/api/cron/digest/route.ts),
+  Vercel cron 07:00 UTC in [`vercel.json`](../vercel.json)) — one email per
+  seller on days their published pages had buyer activity: per-page visitors
+  with intent (hottest first), new people, forwarded links, and engaged buyers
+  who just went quiet for 14 days. Skipped entirely on empty days. Pure builder +
+  escaped renderer in [`src/lib/digest.ts`](../src/lib/digest.ts) (tested),
+  queries in [`src/lib/digest-queries.ts`](../src/lib/digest-queries.ts). Opt
+  out in Settings → Notifications (`User.digestEmails`); `User.lastDigestAt`
+  claims each send so overlapping cron runs can't double-send. The endpoint
+  requires `Authorization: Bearer $CRON_SECRET` (503 when unset).
 - **Per-tab views** (`BuyerTabView`) — which tabs a buyer spent time on.
 - **Per-section engagement** — expand any visitor row in the buyer panel to see a
   per-tab breakdown: dwell time, share of total time, view count, and deepest
@@ -435,6 +465,23 @@ reporting beyond the open-pipeline total, no external logging or integrations.
 - **Deal detail** ([`/deals/[id]`](../src/app/deals/[id]/page.tsx)) — header
   fields (inline editable), linked rooms with per-room engagement, stakeholders,
   and read-only **mutual action plan** summaries from linked rooms.
+- **Buying committee** — who on the buyer side is engaged, silent, or new:
+  stakeholders matched to room contacts by email (engaged / not engaged), plus
+  engaged room contacts not on the deal ("discovered", flagged when they came in
+  through the email gate or a forwarded link), and the anonymous-visitor count.
+  Coverage bar "x of y stakeholders engaged". Non-stakeholder contacts only from
+  rooms the viewer can open. Pure fold in
+  [`src/lib/deal-committee.ts`](../src/lib/deal-committee.ts) (tested).
+- **AI deal brief** — "Summarize" on the deal page
+  ([`POST /api/deals/[id]/summary`](../src/app/api/deals/[id]/summary/route.ts),
+  1 AI credit): a plain-text brief (Where it stands / Momentum / Risks / Next
+  steps) built from deal facts — stage age, committee coverage, room engagement,
+  overdue action-plan items and the last 14 days of buyer activity
+  ([`src/lib/deal-summary.ts`](../src/lib/deal-summary.ts),
+  [`src/lib/deal-activity.ts`](../src/lib/deal-activity.ts)). Buyer text is
+  fenced as untrusted data in the prompt. One generation per deal at a time
+  (`Deal.aiSummaryStartedAt` claim), result cached on `Deal.aiSummary`. The
+  same facts are exposed to assistants by the MCP tool `get_deal_activity`.
 - **Plan limits** — open-deal cap enforced atomically
   (`assertCanCreateDealTx` + `dealLockKey` in
   [`src/lib/plan-limits.ts`](../src/lib/plan-limits.ts)); FREE 5 open deals,
@@ -729,8 +776,8 @@ The following are **not implemented** in the current codebase and are not
 claimed on the marketing site. Treat them as roadmap/aspirational:
 
 - **CRM sync** (Salesforce, HubSpot) — no integration code exists.
-- **Slack / external notifications** — buyer-engagement alerts are not wired to
-  Slack or email push.
+- **Microsoft Teams / Slack app (OAuth)** — Slack alerts use an incoming
+  webhook only; no Teams channel, no interactive Slack app.
 - **Zapier / public webhooks** — no outbound webhook system.
 - **SSO & SCIM provisioning** — auth is email/password only today.
 - **Calendar integrations beyond embeds** — Calendly/Cal.com are supported only as
