@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { headers } from "next/headers";
 import { auth } from "@/auth";
 import { APP_NAME } from "@/lib/constants";
-import { buildRedirect, validateAuthorizeRequest, MCP_PATH, type AuthorizeParams } from "@/lib/oauth";
+import { buildRedirect, validateAuthorizeRequest, presentClient, MCP_PATH, type AuthorizeParams } from "@/lib/oauth";
 import { getClient } from "@/lib/oauth-server";
 import { OAuthConsent } from "@/components/oauth-consent";
 
@@ -99,6 +99,7 @@ export default async function AuthorizePage({
           // self-registered client can't hide behind a borrowed name.
           redirectUri: check.redirectUri,
         }}
+        presentation={presentClient(check.client.name, check.redirectUri)}
         user={{ name: session.user.name ?? "", email: session.user.email ?? "" }}
         request={{
           response_type: "code",

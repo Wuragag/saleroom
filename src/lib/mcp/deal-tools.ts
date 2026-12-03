@@ -6,7 +6,7 @@
  * (ownership reassignment is deliberately not exposed here).
  */
 import { z } from "zod";
-import { UNTRUSTED_NOTICE } from "@/lib/untrusted";
+import { UNTRUSTED_NOTICE, untrustedText } from "@/lib/untrusted";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { prisma } from "@/lib/prisma";
 import { checkDealAccessFor, sameTenant } from "@/lib/deal-auth";
@@ -163,7 +163,15 @@ export function registerDealTools(server: McpServer, p: McpPrincipal) {
               (c.company?.name ?? "").toLowerCase().includes(q)
           )
         : rows;
-      return ok({ notice: UNTRUSTED_NOTICE, contacts: filtered.slice(0, limit ?? 100) });
+      // Names, titles and companies can come from an email gate a visitor
+      // filled in; defang them like every other visitor-written field.
+      const contacts = filtered.slice(0, limit ?? 100).map((c) => ({
+        ...c,
+        name: untrustedText(c.name, 200) ?? "",
+        title: untrustedText(c.title, 200),
+        company: c.company ? { ...c.company, name: untrustedText(c.company.name, 200) ?? "" } : null,
+      }));
+      return ok({ notice: UNTRUSTED_NOTICE, contacts });
     })
   );
 
@@ -183,7 +191,10 @@ export function registerDealTools(server: McpServer, p: McpPrincipal) {
       const rows = await listCompanies(p.userId, p.teamId);
       const q = query?.trim().toLowerCase();
       const filtered = q ? rows.filter((c) => c.name.toLowerCase().includes(q)) : rows;
-      return ok({ companies: filtered.slice(0, limit ?? 100) });
+      const companies = filtered
+        .slice(0, limit ?? 100)
+        .map((c) => ({ ...c, name: untrustedText(c.name, 200) ?? "" }));
+      return ok({ notice: UNTRUSTED_NOTICE, companies });
     })
   );
 

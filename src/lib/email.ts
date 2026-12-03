@@ -169,9 +169,43 @@ export async function sendPasswordChangedEmail(email: string): Promise<void> {
     `Your ${APP_NAME} password was changed`,
     layout({
       heading: "Your password was changed",
-      body: `The password for your ${escapeHtml(APP_NAME)} account was just changed, and
-        every other session was signed out.`,
+      body: `The password for your ${escapeHtml(APP_NAME)} account was just changed. Every
+        other session was signed out, and personal API keys and connected AI assistants
+        (Settings &rarr; Integrations) were disconnected; reconnect the ones you still use.`,
       footer: "If this wasn&#39;t you, reset your password right away and contact support.",
+    })
+  );
+}
+
+export async function sendApiKeyCreatedEmail(email: string, keyName: string, prefix: string): Promise<void> {
+  await deliver(
+    "API Key Created",
+    email,
+    `A new ${APP_NAME} API key was created`,
+    layout({
+      heading: "A new API key was created",
+      body: `An API key named <strong>${escapeHtml(keyName)}</strong> (${escapeHtml(prefix)}&hellip;)
+        was just created on your ${escapeHtml(APP_NAME)} account. It can read and change your
+        workspace until it is revoked in Settings &rarr; Integrations.`,
+      footer: "If this wasn&#39;t you, revoke the key, change your password and contact support.",
+    })
+  );
+}
+
+export async function sendAccountExistsEmail(email: string): Promise<void> {
+  const signIn = `${APP_URL}/auth/signin`;
+  const reset = `${APP_URL}/auth/forgot-password`;
+  await deliver(
+    "Account Exists",
+    email,
+    `You already have a ${APP_NAME} account`,
+    layout({
+      heading: "You already have an account",
+      body: `Someone (hopefully you) tried to sign up for ${escapeHtml(APP_NAME)} with this
+        address, which already has an account. Sign in instead, or
+        <a href="${escapeHtml(reset)}">reset your password</a> if you forgot it.`,
+      cta: { label: "Sign in", url: signIn },
+      footer: "If this wasn&#39;t you, you can ignore this email; nothing changed.",
     })
   );
 }

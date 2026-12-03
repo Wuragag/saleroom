@@ -123,7 +123,6 @@ in an ISO audit are possible and must be remediated.
 |---|---|
 | CSP `script-src` allows `'unsafe-inline'`; evaluate nonces | `next.config.mjs` |
 | Repo-wide runtime validation of request bodies | `docs/reviews/2026-12-03-code-review.md` |
-| Buyer session creation not bound to page gates | `docs/reviews/2026-12-03-code-review.md` |
 | Pin GitHub Actions to commit SHAs | `.github/workflows/*.yml` |
 | Decide on MFA requirement for team owners | `src/lib/mfa.ts` |
 

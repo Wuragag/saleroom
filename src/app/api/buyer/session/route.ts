@@ -20,7 +20,7 @@ import { withErrorHandler, safeJson } from "@/lib/api-error";
 import { isBotUserAgent } from "@/lib/bot-detect";
 import { sendViewNotificationEmail } from "@/lib/email";
 import { signBuyerWriteToken } from "@/lib/buyer-write-token";
-import { pageAuthSecret } from "@/lib/page-gate";
+import { pageAuthSecret, passesBuyerGates } from "@/lib/page-gate";
 
 // 30-minute inactivity window (ms)
 const SESSION_TIMEOUT_MS = 30 * 60 * 1000;
@@ -62,13 +62,23 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
     const page = await prisma.page.findUnique({
       where: { id: pageId },
       select: {
+        id: true,
         published: true,
+        password: true,
+        requireEmail: true,
         notifyOnView: true,
         title: true,
         user: { select: { email: true } },
       },
     });
     if (!page?.published) {
+      return NextResponse.json({ error: "Page not found" }, { status: 404 });
+    }
+    // Only a visitor who got past the page's gates (email / password) can
+    // start a session: otherwise anyone with a page id could write analytics
+    // (and text the seller's assistant reads) for a page they can't open.
+    // The tracker only mounts behind the gates, so real visitors pass.
+    if (!(await passesBuyerGates(page, req.cookies))) {
       return NextResponse.json({ error: "Page not found" }, { status: 404 });
     }
 

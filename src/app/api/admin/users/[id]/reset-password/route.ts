@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/admin-auth";
+import { revokeDelegatedAccessOps } from "@/lib/credential-revocation";
 import { recordAudit } from "@/lib/audit-log";
 import { withErrorHandler, safeJson } from "@/lib/api-error";
 import { checkPassword, passwordProblemMessage } from "@/lib/password-policy";
@@ -51,17 +52,14 @@ export const POST = withErrorHandler(async (
   }
 
   const hashed = await bcrypt.hash(password, 12);
-  // Same effect as a self-service reset: every existing session and OAuth
-  // grant of the account stops working.
+  // Same effect as a self-service reset: every existing session, OAuth
+  // grant and API key of the account stops working.
   await prisma.$transaction([
     prisma.user.update({
       where: { id },
       data: { password: hashed, sessionVersion: { increment: 1 } },
     }),
-    prisma.oAuthToken.updateMany({
-      where: { userId: id, revokedAt: null },
-      data: { revokedAt: new Date() },
-    }),
+    ...revokeDelegatedAccessOps(id),
   ]);
 
   await recordAudit({
