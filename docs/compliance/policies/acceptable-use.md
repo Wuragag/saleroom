@@ -39,7 +39,7 @@ comply; the Security Owner interprets the policy.
 4. Do not install unapproved software that handles company data or browser
    extensions with broad page access on devices used for production work.
 5. Report suspected incidents, phishing and lost devices immediately to
-   `security@[DOMAIN]`.
+   `security@dealbeam.com`.
 
 ### 4.2 Data and AI tools
 

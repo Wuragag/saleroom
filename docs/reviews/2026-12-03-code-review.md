@@ -32,7 +32,8 @@ Product decisions taken while fixing (revisit if wrong):
   they click a link (resend in Settings or on the invite page). It is required
   only to accept an invite, not to sign in. A password reset also verifies.
 
-Still open:
+Still open (superseded by round 2 below: zod 4, happy-dom 21, DOMPurify 3.5.1
+with a nodeName shim, and next's postcss override are all in f59da3b):
 - **zod 3 → 4** (`npm audit` high: memory exhaustion validating oversized
   constrained collections). It's a major upgrade and the MCP tool schemas use
   zod, so it needs its own change. Remaining audit entries: `next` →

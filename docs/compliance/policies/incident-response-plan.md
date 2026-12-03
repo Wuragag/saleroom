@@ -51,7 +51,7 @@ different people for Sev 1.
 Sources: alerts (`logging-and-monitoring.md`), audit log
 (`src/lib/audit-log.ts`), vendor notifications, customer reports,
 vulnerability reports (`SECURITY.md`), staff reports. Anyone who suspects an
-incident reports it immediately to `security@[DOMAIN]` or the incident channel.
+incident reports it immediately to `security@dealbeam.com` or the incident channel.
 The on-call person triages within the response time, opens an incident record,
 and assigns a severity. When unsure, choose the higher severity.
 

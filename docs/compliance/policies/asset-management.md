@@ -72,7 +72,7 @@ Not used for Confidential or Restricted data.
 
 ### 4.5 Lost or stolen devices
 
-Report immediately to `security@[DOMAIN]`; remote lock/wipe via MDM; revoke
+Report immediately to `security@dealbeam.com`; remote lock/wipe via MDM; revoke
 sessions and rotate any secrets the device held; handle as an incident.
 
 ### 4.6 Return and disposal

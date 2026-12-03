@@ -20,6 +20,8 @@ export const RETENTION_DAYS = {
   oauthCodes: 1,
   /** OAuth tokens, after revocation or the end of their refresh lifetime. */
   oauthTokens: 30,
+  /** Extracted text of a failed document import, kept for retries. */
+  failedImportText: 30,
 } as const;
 
 export interface RetentionCutoffs {
@@ -28,6 +30,7 @@ export interface RetentionCutoffs {
   auditLog: Date;
   oauthCodes: Date;
   oauthTokens: Date;
+  failedImportText: Date;
   /** Single-use tokens (password reset, email verification, impersonation nonces) die at expiry. */
   expiredTokens: Date;
 }
@@ -40,6 +43,7 @@ export function retentionCutoffs(now: Date): RetentionCutoffs {
     auditLog: before(RETENTION_DAYS.auditLog),
     oauthCodes: before(RETENTION_DAYS.oauthCodes),
     oauthTokens: before(RETENTION_DAYS.oauthTokens),
+    failedImportText: before(RETENTION_DAYS.failedImportText),
     expiredTokens: now,
   };
 }

@@ -47,6 +47,7 @@ authenticated with `CRON_SECRET`, which runs `src/lib/retention.ts`:
 | Buyer analytics | `BuyerSession`, `BuyerTabView`, `BuyerEvent` | 730 days |
 | Page analytics | `PageView`, `PageEvent` | 730 days |
 | Audit log | `AuditLog` | 400 days |
+| Extracted text of a failed document import | `Page.importText` (importStatus `error`) | 30 days after the failure |
 
 ### 4.2 Customer-controlled retention
 
@@ -68,12 +69,11 @@ authenticated with `CRON_SECRET`, which runs `src/lib/retention.ts`:
 | Personnel records | Per employment law of the jurisdiction |
 | Data sent to Anthropic | Per Anthropic's commercial API data-retention terms (verify; see `ai-usage-and-llm-security.md`) |
 
-### 4.4 Known gap
+### 4.4 Document import text
 
 `Page.importText` (extracted text of an uploaded document) is cleared when an
-import completes (`src/lib/import-processor.ts`) but is kept on a failed import
-so it can be retried. Add failed imports older than [DECISION: 30 days] to the
-retention job.
+import completes (`src/lib/import-processor.ts`) and kept on a failed import so
+it can be retried; the retention job clears it 30 days after the failure.
 
 ### 4.5 Legal hold
 

@@ -774,14 +774,14 @@ days) for personal links, and the two notice/consent keys. No advertising or
 third-party analytics anywhere.
 
 **Known gaps (not yet built)** — flagged for prioritisation:
-- No automatic retention/expiry for buyer analytics, recordings, form
-  submissions or uploaded blobs; deletion is manual (page/contact/account).
+- Automatic retention covers buyer analytics (2 years), recordings (90
+  days), audit rows and expired tokens (§19); form submissions and uploaded
+  blobs are still deleted only with their page/contact/account.
 - Google Fonts is loaded from `fonts.googleapis.com` at runtime on
   published pages (the website and app self-host); self-hosting the buyer
   fonts would remove that transfer.
-- The audit log covers impersonation and admin user changes only (not
-  team-subscription edits or deletions); share emails to buyers carry no
-  unsubscribe header (they are transactional, sent on the seller's behalf).
+- Share emails to buyers carry no unsubscribe header (they are
+  transactional, sent on the seller's behalf).
 - Rate-limit keys in Upstash use raw IPs / emails (short-lived); hashing
   them would be cleaner.
 - Team OWNER transfer is required before an owner can delete their account;

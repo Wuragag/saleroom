@@ -41,6 +41,7 @@ export async function GET(request: Request) {
       passwordResetTokens,
       emailVerificationTokens,
       impersonationNonces,
+      failedImportText,
     ] = await prisma.$transaction([
       prisma.sessionRecording.deleteMany({ where: { createdAt: { lt: c.sessionRecordings } } }),
       // Cascades to the session's tab views, events and any recording left.
@@ -62,6 +63,12 @@ export async function GET(request: Request) {
       prisma.passwordResetToken.deleteMany({ where: { expiresAt: { lt: c.expiredTokens } } }),
       prisma.emailVerificationToken.deleteMany({ where: { expiresAt: { lt: c.expiredTokens } } }),
       prisma.usedImpersonationToken.deleteMany({ where: { expiresAt: { lt: c.expiredTokens } } }),
+      // A failed import keeps the uploaded document's text so it can be
+      // retried; after the window nobody will, so the copy goes.
+      prisma.page.updateMany({
+        where: { importStatus: "error", importText: { not: null }, updatedAt: { lt: c.failedImportText } },
+        data: { importText: null },
+      }),
     ]);
 
     const deleted = {
@@ -75,6 +82,7 @@ export async function GET(request: Request) {
       passwordResetTokens: passwordResetTokens.count,
       emailVerificationTokens: emailVerificationTokens.count,
       impersonationNonces: impersonationNonces.count,
+      failedImportText: failedImportText.count,
     };
     // Evidence that the schedule runs (and what it removed).
     await recordAudit({ actorId: "", actorEmail: "system", action: "system.retention_run", meta: deleted });
