@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
-import { getUserTeamId } from "@/lib/team-auth";
+import { accessiblePageWhere, getUserTeamId } from "@/lib/team-auth";
 import { SubmissionsTable } from "@/components/submissions-table";
 import { AppShell } from "@/components/app-shell";
 import { PageContainer } from "@/components/ui/page-container";
@@ -14,14 +14,7 @@ export default async function SubmissionsPage() {
   const teamId = await getUserTeamId(session.user.id);
 
   const pages = await prisma.page.findMany({
-    where: teamId
-      ? {
-          OR: [
-            { teamId, visibility: "TEAM" },
-            { userId: session.user.id, visibility: "PRIVATE" },
-          ],
-        }
-      : { userId: session.user.id },
+    where: accessiblePageWhere(session.user.id, teamId),
     select: { id: true, title: true, slug: true },
     orderBy: { title: "asc" },
   });

@@ -17,6 +17,7 @@ vi.mock("@/auth", () => ({ auth: () => authMock() }));
 import {
   accessibleDealWhere,
   canViewLinkedPage,
+  sameTenant,
   checkDealAccess,
 } from "@/lib/deal-auth";
 
@@ -37,8 +38,9 @@ describe("accessibleDealWhere", () => {
     expect(accessibleDealWhere(USER, TEAM)).toEqual({ teamId: TEAM });
   });
 
-  it("scopes to owned deals for teamless users", () => {
-    expect(accessibleDealWhere(USER, null)).toEqual({ ownerId: USER });
+  it("scopes teamless users to their own teamless deals only", () => {
+    // A rep removed from a team must not keep the deals they owned there.
+    expect(accessibleDealWhere(USER, null)).toEqual({ ownerId: USER, teamId: null });
   });
 });
 
@@ -53,6 +55,9 @@ describe("canViewLinkedPage", () => {
   it("keeps PRIVATE pages creator-only", () => {
     expect(canViewLinkedPage(page({ visibility: "PRIVATE" }), USER, TEAM)).toBe(true);
     expect(canViewLinkedPage(page({ visibility: "PRIVATE" }), OTHER, TEAM)).toBe(false);
+    // The creator loses their PRIVATE team page once out of that team.
+    expect(canViewLinkedPage(page({ visibility: "PRIVATE" }), USER, null)).toBe(false);
+    expect(canViewLinkedPage(page({ visibility: "PRIVATE" }), USER, "team-2")).toBe(false);
   });
 
   it("opens TEAM pages to members of the page's team only", () => {
@@ -146,5 +151,15 @@ describe("checkDealAccess", () => {
       prismaMock.deal.findUnique.mockResolvedValue(teamDeal({ teamId: null }));
       expect((await checkDealAccess("d", "delete")).authorized).toBe(true);
     });
+  });
+});
+
+describe("sameTenant", () => {
+  it("links only within one team, or between two teamless rows", () => {
+    expect(sameTenant("t1", "t1")).toBe(true);
+    expect(sameTenant(null, null)).toBe(true);
+    expect(sameTenant("t1", "t2")).toBe(false);
+    expect(sameTenant("t1", null)).toBe(false);
+    expect(sameTenant(null, "t1")).toBe(false);
   });
 });

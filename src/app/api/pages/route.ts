@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { auth } from "@/auth";
-import { getUserTeamId } from "@/lib/team-auth";
+import { accessiblePageWhere, getUserTeamId } from "@/lib/team-auth";
 import { createPageWithTabs, SlugCollisionError } from "@/lib/page-create";
 import { withErrorHandler, safeJson } from "@/lib/api-error";
 
@@ -37,14 +37,7 @@ export const GET = withErrorHandler(async () => {
 
   // Show team pages (TEAM visibility) + user's own private pages
   const pages = await prisma.page.findMany({
-    where: teamId
-      ? {
-          OR: [
-            { teamId, visibility: "TEAM" },
-            { userId: session.user.id, visibility: "PRIVATE" },
-          ],
-        }
-      : { userId: session.user.id },
+    where: accessiblePageWhere(session.user.id, teamId),
     orderBy: { updatedAt: "desc" },
     include: { tabs: { orderBy: { order: "asc" } } },
   });

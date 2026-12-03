@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { HIGH_INTENT_VISITOR_WHERE } from "@/lib/engagement-score";
-import { getUserTeamId } from "@/lib/team-auth";
+import { accessiblePageWhere, getUserTeamId } from "@/lib/team-auth";
 import { AppShell } from "@/components/app-shell";
 import { AnalyticsTable } from "@/components/analytics-table";
 import { AnalyticsStatCards } from "@/components/analytics-stat-cards";
@@ -27,14 +27,7 @@ export default async function AnalyticsPage({
 
   const teamId = await getUserTeamId(session.user.id);
 
-  const pageWhere = teamId
-    ? {
-        OR: [
-          { teamId, visibility: "TEAM" as const },
-          { userId: session.user.id, visibility: "PRIVATE" as const },
-        ],
-      }
-    : { userId: session.user.id };
+  const pageWhere = accessiblePageWhere(session.user.id, teamId);
 
   // Fetch total count + paginated pages in parallel
   const [totalPages, pages] = await Promise.all([

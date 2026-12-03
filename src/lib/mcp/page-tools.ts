@@ -11,7 +11,7 @@ import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { prisma } from "@/lib/prisma";
 import { accessiblePageWhere, checkPageAccessFor } from "@/lib/team-auth";
-import { checkDealAccessFor } from "@/lib/deal-auth";
+import { checkDealAccessFor, sameTenant } from "@/lib/deal-auth";
 import { createPageWithTabs, templatePageTitle, SlugCollisionError } from "@/lib/page-create";
 import { sharePageWithContacts, MAX_SHARE_CONTACTS } from "@/lib/page-share";
 import { assertCanCreateTabsTx, withResourceLock } from "@/lib/plan-limits";
@@ -337,6 +337,10 @@ export function registerPageTools(server: McpServer, p: McpPrincipal) {
       if (dealId) {
         const deal = await checkDealAccessFor(p.userId, dealId, "edit");
         if (!deal.authorized) return denied(deal.reason);
+        // The new page is created in the caller's team (p.teamId).
+        if (!sameTenant(p.teamId, deal.deal.teamId)) {
+          return fail("That deal belongs to a different workspace");
+        }
       }
 
       let newTabs: { name: string; content: Record<string, unknown> }[];

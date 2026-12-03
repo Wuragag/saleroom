@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
-import { getUserTeamId } from "@/lib/team-auth";
+import { accessiblePageWhere, getUserTeamId } from "@/lib/team-auth";
 import { withErrorHandler } from "@/lib/api-error";
 
 export const GET = withErrorHandler(async (req: Request) => {
@@ -19,14 +19,7 @@ export const GET = withErrorHandler(async (req: Request) => {
 
   // Get team pages (TEAM visibility) + user's own private pages
   const accessiblePages = await prisma.page.findMany({
-    where: teamId
-      ? {
-          OR: [
-            { teamId, visibility: "TEAM" },
-            { userId: session.user.id, visibility: "PRIVATE" },
-          ],
-        }
-      : { userId: session.user.id },
+    where: accessiblePageWhere(session.user.id, teamId),
     select: { id: true },
   });
   const pageIds = accessiblePages.map((p) => p.id);

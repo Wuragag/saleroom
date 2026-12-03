@@ -43,8 +43,11 @@ export const GET = withErrorHandler(async () => {
       where: { userId },
       select: { role: true, createdAt: true, team: { select: { id: true, name: true, createdAt: true } } },
     }),
+    // Only pages/deals of teams the user still belongs to (plus teamless
+    // ones): a removed member's export must not carry the old team's buyer
+    // contacts and submissions out with it.
     prisma.page.findMany({
-      where: { userId },
+      where: { userId, OR: [{ teamId: null }, { team: { members: { some: { userId } } } }] },
       orderBy: { createdAt: "asc" },
       select: {
         id: true, title: true, slug: true, published: true, visibility: true, createdAt: true, updatedAt: true,
@@ -63,7 +66,7 @@ export const GET = withErrorHandler(async () => {
       },
     }),
     prisma.deal.findMany({
-      where: { ownerId: userId },
+      where: { ownerId: userId, OR: [{ teamId: null }, { team: { members: { some: { userId } } } }] },
       orderBy: { createdAt: "asc" },
       select: {
         id: true, name: true, value: true, status: true, expectedCloseDate: true, closedAt: true, createdAt: true, updatedAt: true,

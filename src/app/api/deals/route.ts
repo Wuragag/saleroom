@@ -9,6 +9,7 @@ import {
 } from "@/lib/plan-limits";
 import { withErrorHandler, safeJson } from "@/lib/api-error";
 import { listDealsWithRollups } from "@/lib/deal-queries";
+import { sameTenant } from "@/lib/deal-auth";
 import { ensurePipelineStages } from "@/lib/pipeline-stages";
 import { resolveCompany } from "@/lib/contacts";
 import { cleanString } from "@/lib/validation";
@@ -140,6 +141,9 @@ export const POST = withErrorHandler(async (request: Request) => {
         { error: "This room is already linked to a deal" },
         { status: 409 }
       );
+    }
+    if (!sameTenant(access.page.teamId, teamId)) {
+      return NextResponse.json({ error: "This page belongs to a different workspace than the deal" }, { status: 400 });
     }
   }
 

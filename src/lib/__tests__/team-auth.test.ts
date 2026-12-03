@@ -16,7 +16,7 @@ const { prismaMock, authMock } = vi.hoisted(() => ({
 vi.mock("@/lib/prisma", () => ({ prisma: prismaMock }));
 vi.mock("@/auth", () => ({ auth: () => authMock() }));
 
-import { checkPageAccess } from "@/lib/team-auth";
+import { accessiblePageWhere, checkPageAccess } from "@/lib/team-auth";
 
 const USER = "user-1";
 const OTHER = "user-2";
@@ -54,6 +54,22 @@ describe("checkPageAccess", () => {
         visibility: "PRIVATE",
       });
       expect((await checkPageAccess("p", "edit")).authorized).toBe(true);
+    });
+
+    it("allows the creator of a team page while they are still a member", async () => {
+      loginAs(USER);
+      prismaMock.page.findUnique.mockResolvedValue({ userId: USER, visibility: "PRIVATE", teamId: TEAM });
+      prismaMock.teamMember.findUnique.mockResolvedValue({ id: "m1" });
+      expect((await checkPageAccess("p", "view")).authorized).toBe(true);
+    });
+
+    it("denies the creator once removed from the page's team", async () => {
+      loginAs(USER);
+      prismaMock.page.findUnique.mockResolvedValue({ userId: USER, visibility: "PRIVATE", teamId: TEAM });
+      prismaMock.teamMember.findUnique.mockResolvedValue(null);
+      const res = await checkPageAccess("p", "view");
+      expect(res.authorized).toBe(false);
+      expect(res.reason).toBe("Not a team member");
     });
 
     it("denies a non-creator even on a team", async () => {
@@ -159,5 +175,22 @@ describe("checkPageAccess", () => {
       expect(res.authorized).toBe(false);
       expect(res.reason).toBe("Forbidden");
     });
+  });
+});
+
+describe("accessiblePageWhere", () => {
+  it("never matches pages of a team the user is not in", () => {
+    expect(accessiblePageWhere(USER, TEAM)).toEqual({
+      OR: [
+        { teamId: TEAM, visibility: "TEAM" },
+        { teamId: TEAM, userId: USER, visibility: "PRIVATE" },
+        { teamId: null, userId: USER },
+      ],
+    });
+  });
+
+  it("scopes a teamless user to their own teamless pages", () => {
+    // The old `{ userId }` fallback leaked a removed member's team pages.
+    expect(accessiblePageWhere(USER, null)).toEqual({ teamId: null, userId: USER });
   });
 });
