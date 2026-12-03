@@ -377,3 +377,32 @@ Compliance controls added (2535bd9): TOTP MFA (required for admins), full
 audit trail with admin/team views, retention cron, password and session
 policies, security CI (npm audit, gitleaks, CodeQL, Dependabot). The
 documentation set is in `docs/compliance/`.
+
+## Attack simulation (2026-12-03)
+
+Ten non-destructive attack scenarios were run against a local production
+build (`next build` + `next start`, `NODE_ENV=production`) on a throwaway
+database with fake tenants: victim "Alice" (published confidential page,
+deal, shared buyer contact), attacker "Bob" (separate tenant) and an admin.
+No live system was touched. Upstash was not configured, so the in-memory
+limiter stood in for it, and rotating client IPs were simulated with
+`x-forwarded-for`. On Vercel the platform-set `x-vercel-forwarded-for` takes
+precedence.
+
+| # | Attack | Result |
+|---|---|---|
+| A1 | Cross-tenant IDOR: 12 read/write/delete probes on the victim's page, tab, contacts, analytics, buyer timeline and deal, plus list endpoints | Blocked (all 403/404; nothing leaked or changed) |
+| A2 | Mass assignment: page `userId`/`teamId`/`id`/`slug`, profile `isAdmin`/`email` | Blocked (400; email change needs the current password; admin API 403) |
+| A3 | Stored XSS / CSS injection / render DoS on a published page: script text, `javascript:` link and CTA, `onerror` image, unknown `rawHtml` node, textStyle and `colwidth` CSS, `colspan: 1e9`, arbitrary embed | **Found:** the embed block framed any https host (`<iframe src="https://evil…">`). CSP `frame-src` stops it in the browser, but nothing stopped it server-side. **Fixed:** iframes are rendered only for the CSP hosts (`FRAMEABLE_HOSTS`, test pins it to `next.config.mjs`); anything else becomes a plain link. The rest was blocked; the page rendered in under 50 ms |
+| A4a | Password brute force: 25 attempts from 25 IPs, 6 from one IP | Blocked (per-account budget of 20/h and 50/d, plus 5 per 15 min per account+IP). Trade-off: the correct password is also refused until the window passes; the forgot-password email still works |
+| A4b | MFA: admin console without MFA, sign-in without a code, setup-code replay, 6 guesses, valid-code replay | Blocked (admin 403 until enrolled; replays and guesses refused; a valid code works) |
+| A5 | Analytics forgery: PATCH another view's duration without or with a forged token; events on an invented buyer session | Blocked (404) |
+| A6 | Email gate: type a shared buyer's address to get their tracking ref token / rename them | Blocked (token not exposed; contact unchanged) |
+| A7 | Uploads: HTML declared `image/png`, SVG with `onload`, `text/html`, upload to another tenant's page, PNG magic bytes followed by HTML | Blocked (400/403). The PNG-magic file is accepted as `image/png` and stored with that content type on the separate Blob origin, so it isn't executable |
+| A8 | MCP with the attacker's own API key: tools on the victim's page; email exfiltration via a contact added earlier without `sendEmail`; reusing a confirm token for another address; no or fake credentials | Blocked (cross-tenant refused; every send needs confirmation; a token bound to other recipients is refused; 401) |
+| A9 | Admin APIs, impersonation and audit log as a normal user; cron without or with a wrong secret; `/admin` page; open redirect via `callbackUrl` (absolute, `//`, `/\`, `javascript:`); admin resetting own MFA from the console | Blocked (403, 401, streamed redirect to `/` with no admin data, no off-site redirect, 400) |
+| A10 | Headers and fingerprinting | **Found:** `X-Powered-By: Next.js`. **Fixed:** `poweredByHeader: false`. CSP, HSTS, X-Frame-Options, nosniff and Referrer-Policy are present; `/.env` and `/.git/config` are not served. Still open: `script-src 'unsafe-inline'` |
+
+CodeQL on the PR flagged three items:
+- **Modulo bias in recovery-code generation** (31-letter alphabet). Fixed: `crypto.randomInt`.
+- **`page-gate.ts` and `mcp/share-confirm.ts` "password hash with insufficient effort"**: false positives. Both are HMAC-SHA256 signatures over a bcrypt hash or a user id, not password storage. They should be dismissed as such in GitHub code scanning.

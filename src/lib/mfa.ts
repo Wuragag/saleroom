@@ -11,7 +11,7 @@
  *   can't be used twice, even by two concurrent sign-ins.
  * - A recovery code is consumed with a compare-and-set on the stored list.
  */
-import { createHash, randomBytes } from "crypto";
+import { createHash, randomInt } from "crypto";
 import { prisma } from "@/lib/prisma";
 import { openSecretRotating, sealSecret } from "@/lib/secret-box";
 import { generateTotpSecret, otpauthUri, verifyTotp } from "@/lib/totp";
@@ -33,8 +33,8 @@ export function hashRecoveryCode(code: string): string {
 /** 10 codes like `k7m2p-x9qr4`, ~50 bits each. */
 export function generateRecoveryCodes(count = RECOVERY_CODE_COUNT): string[] {
   return Array.from({ length: count }, () => {
-    const bytes = randomBytes(10);
-    const chars = [...bytes].map((b) => RECOVERY_ALPHABET[b % RECOVERY_ALPHABET.length]).join("");
+    // randomInt is uniform (rejection sampling); byte % 31 would favour some letters.
+    const chars = Array.from({ length: 10 }, () => RECOVERY_ALPHABET[randomInt(RECOVERY_ALPHABET.length)]).join("");
     return `${chars.slice(0, 5)}-${chars.slice(5)}`;
   });
 }

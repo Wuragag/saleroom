@@ -7,7 +7,7 @@ import { TableHeader } from "@tiptap/extension-table-header";
 import { Node, mergeAttributes } from "@tiptap/core";
 import { TextStyle } from "@tiptap/extension-text-style";
 import { Color } from "@tiptap/extension-color";
-import { detectProvider } from "./embed-utils";
+import { detectProvider, isFrameableEmbedUrl } from "./embed-utils";
 import { safeColwidth } from "./safe-css";
 
 /**
@@ -114,6 +114,14 @@ export const EmbedNodeServer = Node.create({
     // be framed). The AI path stores what the user typed, so normalize here too.
     const info = detectProvider(String(HTMLAttributes.src ?? ""));
     const safeSrc = sanitizeUrl(info.embedUrl);
+    // Only hosts CSP frame-src allows get an iframe; anything else becomes a
+    // plain link, so a stored embed can't frame an arbitrary (phishing) site.
+    if (!safeSrc || !isFrameableEmbedUrl(safeSrc)) {
+      const href = sanitizeUrl(String(HTMLAttributes.src ?? ""));
+      return href
+        ? ["p", { "data-type": "embed-link" }, ["a", { href, target: "_blank", rel: "noopener noreferrer nofollow" }, href]]
+        : ["p", { "data-type": "embed-link" }];
+    }
     // Video providers keep the 16:9 frame; documents/calendars need height.
     const frame = info.aspectRatio
       ? "width:100%;aspect-ratio:16/9;border:0;display:block;"
