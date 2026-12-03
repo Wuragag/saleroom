@@ -83,6 +83,12 @@ describe("Dealbeam MCP server", () => {
         "upsert_action_plan",
       ].sort()
     );
+    // Input schemas survive the zod → JSON Schema conversion (pinned across zod majors).
+    const share = tools.find((t) => t.name === "share_page")!;
+    expect(Object.keys(share.inputSchema.properties ?? {}).sort()).toEqual(
+      ["confirmToken", "contacts", "pageId", "sendEmail"]
+    );
+    expect(share.inputSchema.required).toEqual(["pageId", "contacts"]);
     for (const tool of tools) {
       expect(tool.description, tool.name).toBeTruthy();
       const isRead = /^(get|list)_/.test(tool.name) || tool.name === "search" || tool.name === "fetch";
