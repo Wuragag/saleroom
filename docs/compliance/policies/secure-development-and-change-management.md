@@ -52,7 +52,7 @@ migrations, dependencies, CI workflows, and the compliance documents in
 | CI (every PR and push to `main`) | Typecheck, ESLint, design tokens, vitest, `next build`; placeholder DB and secrets, never a real database | `.github/workflows/ci.yml` |
 | Security CI | Production `npm audit` failing on high/critical, gitleaks secret scanning, CodeQL | `.github/workflows/security.yml` |
 | Dependency updates | Weekly Dependabot PRs for npm and GitHub Actions | `.github/dependabot.yml` |
-| Deploy | Vercel builds from git; `npm run build` runs `prisma migrate deploy` before `next build` | `package.json` |
+| Deploy | Vercel builds from git; `npm run build` runs `prisma migrate deploy` before `next build` on **production builds only** (`VERCEL_ENV=production`) or where `PRISMA_MIGRATE_ON_BUILD=1` marks an environment with its own database. Preview builds never migrate the production database | `scripts/build.mjs` |
 
 Local hooks are a convenience; CI is the enforced gate.
 
