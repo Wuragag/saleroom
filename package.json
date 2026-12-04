@@ -59,7 +59,7 @@
     "happy-dom": "^21.0.4",
     "lucide-react": "^0.575.0",
     "mammoth": "^1.11.0",
-    "nanoid": "^5.1.16",
+    "nanoid": "^6.0.2",
     "next": "^15.5.29",
     "next-auth": "^5.0.0-beta.32",
     "react": "^18",
