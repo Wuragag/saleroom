@@ -22,7 +22,9 @@ feature and what is / isn't built — read it before implementing product change
 
 ```bash
 npm run dev            # dev server (localhost:3000)
-npm run build          # prisma migrate deploy && prisma generate && next build
+npm run build          # scripts/build.mjs: [prisma migrate deploy] && prisma generate && next build
+                       # migrate runs only if VERCEL_ENV=production or PRISMA_MIGRATE_ON_BUILD=1
+                       # (Preview shares the prod DB unless given its own Neon branch)
 npm run lint           # ESLint (next/core-web-vitals + next/typescript)
 npm run lint:design    # design-token linter (see Design System below) — run before any UI PR
 npm test               # vitest run (unit tests, src/**/*.test.ts)
@@ -41,6 +43,13 @@ from `@/generated/prisma` (types/enums) and use the shared singleton
 `import { prisma } from "@/lib/prisma"`. After changing `schema.prisma`, run
 `npx prisma generate` — otherwise `tsc`/tests report spurious "cannot find
 module '@/generated/prisma'" errors. The path alias `@/*` → `src/*`.
+
+**Migrations:** once a migration may have reached a shared database, never
+rename or rewrite it into a non-idempotent form. Prisma tracks migrations by
+directory name, so a renamed copy runs again and a plain `ADD COLUMN` on an
+existing column fails (42701 → P3009 blocks every deploy). If objects might
+already exist, use `ADD COLUMN IF NOT EXISTS` / `CREATE INDEX IF NOT EXISTS` /
+`DROP INDEX IF EXISTS` (see `20261204000000_recording_streams`).
 
 Env vars in use (all secrets, kept out of git): `DATABASE_URL`, `DIRECT_URL`
 (Neon; append `?connection_limit=5`), `AUTH_SECRET`/`NEXTAUTH_SECRET`,
