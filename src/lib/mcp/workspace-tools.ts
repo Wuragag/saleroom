@@ -3,6 +3,7 @@
  * what happened recently, which templates exist.
  */
 import { z } from "zod";
+import { UNTRUSTED_NOTICE } from "@/lib/untrusted";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { prisma } from "@/lib/prisma";
 import { PLAN_LIMITS, getTeamPlan } from "@/lib/plan-limits";
@@ -103,7 +104,7 @@ export function registerWorkspaceTools(server: McpServer, p: McpPrincipal) {
     },
     guard(async ({ limit }) => {
       const items = await listWorkspaceActivity(p.userId, p.teamId, limit ?? 20);
-      return ok({ items });
+      return ok({ notice: UNTRUSTED_NOTICE, items });
     })
   );
 

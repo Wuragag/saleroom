@@ -30,6 +30,7 @@ const ALLOW = [
   "src/lib/__tests__/pub-color.test.ts", // color-math test fixtures are hex by nature
   "src/lib/__tests__/brand-kit.test.ts", // brand-kit test fixtures are hex by nature
   "src/lib/__tests__/page-style-validation.test.ts", // accent-validation fixtures are hex by nature
+  "src/lib/__tests__/ai-output-safety.test.ts", // CSS-color sanitizer fixtures are hex by nature
   "src/lib/email.ts", // email HTML: CSS vars/Tailwind don't work in mail clients
   "src/lib/digest.ts", // digest email HTML, same constraint as email.ts
   "src/lib/color-palettes.ts", // the swatch options a user picks page colors from

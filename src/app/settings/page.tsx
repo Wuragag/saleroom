@@ -5,6 +5,7 @@ import { useSearchParams, useRouter } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
 import { AccountSettings } from "@/components/account-settings";
 import { AccountDangerZone } from "@/components/account-danger-zone";
+import { MfaSettings } from "@/components/mfa-settings";
 import { TeamSettings } from "@/components/team-settings";
 import { BillingSettings } from "@/components/billing-settings";
 import { BrandingSettings } from "@/components/branding-settings";
@@ -77,6 +78,7 @@ function SettingsContent() {
       {activeTab === "account" && (
         <div className="space-y-6">
           <AccountSettings />
+          <MfaSettings />
           <AccountDangerZone />
         </div>
       )}

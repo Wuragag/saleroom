@@ -6,24 +6,29 @@
  *   visitorId — UUID generated client-side, stored in localStorage
  *   pageId    — public page ID
  *
- * Returns: { sessionId, visitorDbId, isReturn } — or { skipped: true } for
- * bots and for the page's own seller/team (not buyer engagement).
+ * Returns: { sessionId, writeToken, visitorDbId, isReturn } — or
+ * { skipped: true } for bots and for the page's own seller/team (not buyer
+ * engagement).
+ *   writeToken — must accompany every write to this session
+ *                (x-buyer-token header; see lib/buyer-write-token.ts)
  */
 
 import { NextRequest, NextResponse } from "next/server";
 import { hashVisitorId } from "@/lib/visitor-hash";
 import { prisma } from "@/lib/prisma";
 import { rateLimit, getClientIp } from "@/lib/rate-limit";
-import { withErrorHandler } from "@/lib/api-error";
+import { withErrorHandler, safeJson } from "@/lib/api-error";
 import { isBotUserAgent } from "@/lib/bot-detect";
 import { isInternalViewer } from "@/lib/internal-viewer";
 import { queueBuyerAlert } from "@/lib/buyer-alerts";
+import { signBuyerWriteToken } from "@/lib/buyer-write-token";
+import { pageAuthSecret, passesBuyerGates, refCookieName } from "@/lib/page-gate";
 
 // 30-minute inactivity window (ms)
 const SESSION_TIMEOUT_MS = 30 * 60 * 1000;
 
 // Rate limit: 20 session creations per minute per IP
-const limiter = rateLimit({ limit: 20, window: "60s" });
+const limiter = rateLimit({ limit: 20, window: "60s", prefix: "buyer-session" });
 
 export const POST = withErrorHandler(async (req: NextRequest) => {
   try {
@@ -39,14 +44,12 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
       return NextResponse.json({ error: "Too many requests" }, { status: 429 });
     }
 
-    const body = await req.json();
-    const { visitorId, pageId, refToken } = body as {
-      visitorId?: string;
-      pageId?: string;
-      refToken?: string;
-    };
+    const body = await safeJson<{ visitorId?: unknown; pageId?: unknown; refToken?: unknown }>(req);
+    const visitorId = typeof body?.visitorId === "string" ? body.visitorId : "";
+    const pageId = typeof body?.pageId === "string" ? body.pageId : "";
+    const refToken = typeof body?.refToken === "string" ? body.refToken : undefined;
 
-    if (!visitorId || !pageId) {
+    if (!visitorId || !pageId || visitorId.length > 128 || pageId.length > 64) {
       return NextResponse.json({ error: "Missing visitorId or pageId" }, { status: 400 });
     }
 
@@ -54,13 +57,32 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
     const page = await prisma.page.findUnique({
       where: { id: pageId },
       select: {
+        id: true,
         published: true,
+        password: true,
+        requireEmail: true,
         title: true,
         userId: true,
         teamId: true,
       },
     });
     if (!page?.published) {
+      return NextResponse.json({ error: "Page not found" }, { status: 404 });
+    }
+    // Only a visitor who got past the page's gates (email / password) can
+    // start a session: otherwise anyone with a page id could write analytics
+    // (and text the seller's assistant reads) for a page they can't open.
+    // The tracker only mounts behind the gates, so real visitors pass.
+    // The page hands its tracker the visitor's validated ref token, which is
+    // the same bearer secret as the ref cookie — accept it in its place, so
+    // ref cookies scoped to "/p/" (never sent to /api/) still pass the email
+    // gate. buyerGateState re-checks that it belongs to this page.
+    const gateCookies = {
+      get: (name: string) =>
+        req.cookies.get(name) ??
+        (name === refCookieName(pageId) && refToken ? { value: refToken } : undefined),
+    };
+    if (!(await passesBuyerGates(page, gateCookies))) {
       return NextResponse.json({ error: "Page not found" }, { status: 404 });
     }
 
@@ -196,6 +218,7 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
 
     return NextResponse.json({
       sessionId: result.session.id,
+      writeToken: signBuyerWriteToken(result.session.id, pageAuthSecret()),
       visitorDbId: result.visitor.id,
       isReturn: result.session.isReturn,
       isNew: result.isNew,

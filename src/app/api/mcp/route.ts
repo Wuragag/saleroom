@@ -18,14 +18,17 @@ import { authenticateMcpRequest } from "@/lib/mcp/auth";
 import { bearerChallenge } from "@/lib/oauth";
 import { getUserTeamId } from "@/lib/team-auth";
 import { createDealbeamMcpServer } from "@/lib/mcp/server";
-import { rateLimit } from "@/lib/rate-limit";
+import { rateLimit, getClientIp } from "@/lib/rate-limit";
 import { APP_NAME } from "@/lib/constants";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 // Generous for an agent loop, tight enough that a leaked key can't hammer the DB.
-const limiter = rateLimit({ limit: 120, window: "60s", prefix: "rl:mcp" });
+const limiter = rateLimit({ limit: 120, window: "60s", prefix: "mcp" });
+// Before auth: every request costs a credential lookup, so unauthenticated
+// floods (or bearer-token guessing) are bounded per IP too.
+const ipLimiter = rateLimit({ limit: 300, window: "60s", prefix: "mcp-ip" });
 
 /**
  * 401 with the RFC 9728 challenge: MCP clients follow `resource_metadata` to
@@ -43,6 +46,12 @@ function unauthorized(origin: string, message: string): NextResponse {
 
 async function handle(request: Request): Promise<Response> {
   const origin = new URL(request.url).origin;
+  const ipCheck = await ipLimiter.limit(getClientIp(request));
+  if (!ipCheck.success) {
+    return NextResponse.json({ error: "Too many requests" }, { status: 429 });
+  }
+  // No DNS-rebinding/Origin check on the transport: every request needs a
+  // bearer credential, which a rebound browser page doesn't have.
   const principal = await authenticateMcpRequest(request);
   if (!principal) {
     return unauthorized(
@@ -62,6 +71,7 @@ async function handle(request: Request): Promise<Response> {
       userId: principal.userId,
       teamId,
       appUrl: origin,
+      canWrite: principal.scopes.includes("write"),
     });
     const transport = new WebStandardStreamableHTTPServerTransport({
       // Stateless: no session ids, plain JSON responses (no SSE to keep open).
@@ -73,7 +83,7 @@ async function handle(request: Request): Promise<Response> {
       authInfo: {
         token: "",
         clientId: principal.credentialId,
-        scopes: [],
+        scopes: principal.scopes,
         extra: { userId: principal.userId, kind: principal.kind, label: principal.label },
       },
     });

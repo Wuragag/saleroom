@@ -9,12 +9,13 @@ import {
   pageLockKey,
   PlanLimitError,
 } from "@/lib/plan-limits";
-import { rateLimit, getClientIp } from "@/lib/rate-limit";
+import { rateLimit } from "@/lib/rate-limit";
 import { AI_CREDIT_COSTS, InsufficientCreditsError, assertHasCredits } from "@/lib/ai-credits";
 import { extractText, isSupportedType } from "@/lib/document-parser";
 import { DEFAULT_TAB_NAME } from "@/lib/constants";
 import { processImportedPage } from "@/lib/import-processor";
 import slugify from "slugify";
+import { withErrorHandler } from "@/lib/api-error";
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10 MB
 export const maxDuration = 60;
@@ -33,7 +34,7 @@ function generateSlug(title: string): string {
  * Step 1: Accept file, extract text, create page, return immediately.
  * The AI processing happens via a separate POST /api/import/process/[pageId].
  */
-export async function POST(request: Request) {
+export const POST = withErrorHandler(async (request: Request) => {
   const session = await auth();
   if (!session?.user?.id) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -41,7 +42,8 @@ export async function POST(request: Request) {
 
   // Rate limit per user (and IP) before doing any parsing or paid work.
   const { success } = await importLimiter.limit(
-    `${session.user.id}:${getClientIp(request)}`
+    // Per user, not per user+IP: rotating IPs must not reset the budget.
+    `user:${session.user.id}`
   );
   if (!success) {
     return NextResponse.json(
@@ -201,4 +203,4 @@ export async function POST(request: Request) {
       { status: 500 }
     );
   }
-}
+});

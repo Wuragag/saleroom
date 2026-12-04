@@ -3,7 +3,9 @@ import { headers } from "next/headers";
 import Stripe from "stripe";
 import { prisma } from "@/lib/prisma";
 import { getPlanFromPriceId } from "@/lib/stripe";
+import { invoiceSubscriptionId, subscriptionPeriod } from "@/lib/stripe-fields";
 import type { BillingPlan, SubscriptionStatus } from "@/generated/prisma";
+import { recordAudit } from "@/lib/audit-log";
 
 function getWebhookStripe() {
   return new Stripe(process.env.STRIPE_SECRET_KEY!, { typescript: true });
@@ -73,6 +75,7 @@ async function handleCheckoutCompleted(session: Stripe.Checkout.Session) {
     throw new Error(`Unknown price ID: ${priceId}`);
   }
   const plan: BillingPlan = resolvedPlan as BillingPlan;
+  const period = subscriptionPeriod(sub);
 
   await prisma.subscription.update({
     where: { teamId },
@@ -80,12 +83,25 @@ async function handleCheckoutCompleted(session: Stripe.Checkout.Session) {
       stripeSubscriptionId: subscriptionId,
       stripePriceId: priceId ?? null,
       plan,
-      status: "ACTIVE",
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      currentPeriodStart: new Date(((sub as any).current_period_start ?? 0) * 1000),
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      currentPeriodEnd: new Date(((sub as any).current_period_end ?? 0) * 1000),
+      // A checkout with a trial starts TRIALING, not ACTIVE.
+      status: STRIPE_STATUS_MAP[sub.status] ?? "ACTIVE",
+      // undefined (not the epoch) leaves the stored value when Stripe sent none.
+      currentPeriodStart: period.start ?? undefined,
+      currentPeriodEnd: period.end ?? undefined,
     },
+  });
+  await auditBilling(teamId, "checkout.session.completed", { plan, status: sub.status });
+}
+
+/** Billing state changes, attributed to the system (Stripe), per team. */
+async function auditBilling(teamId: string | null | undefined, event: string, meta: Record<string, unknown>) {
+  if (!teamId) return;
+  await recordAudit({
+    actorId: "",
+    actorEmail: "stripe",
+    teamId,
+    action: "billing.subscription_changed",
+    meta: { event, ...meta },
   });
 }
 
@@ -98,6 +114,7 @@ async function handleSubscriptionUpdated(sub: Stripe.Subscription) {
   const priceId = sub.items.data[0]?.price.id;
   const resolvedPlan = priceId ? getPlanFromPriceId(priceId) : null;
   const plan = resolvedPlan ? (resolvedPlan as BillingPlan) : null;
+  const period = subscriptionPeriod(sub);
 
   await prisma.subscription.update({
     where: { stripeSubscriptionId: sub.id },
@@ -105,16 +122,31 @@ async function handleSubscriptionUpdated(sub: Stripe.Subscription) {
       stripePriceId: priceId ?? subscription.stripePriceId,
       plan: plan ?? subscription.plan,
       status: STRIPE_STATUS_MAP[sub.status] ?? "INCOMPLETE",
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      currentPeriodStart: new Date(((sub as any).current_period_start ?? 0) * 1000),
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      currentPeriodEnd: new Date(((sub as any).current_period_end ?? 0) * 1000),
+      // undefined (not the epoch) leaves the stored value when Stripe sent none.
+      currentPeriodStart: period.start ?? undefined,
+      currentPeriodEnd: period.end ?? undefined,
       cancelAtPeriodEnd: sub.cancel_at_period_end,
     },
   });
+  if (
+    (plan ?? subscription.plan) !== subscription.plan ||
+    (STRIPE_STATUS_MAP[sub.status] ?? "INCOMPLETE") !== subscription.status ||
+    sub.cancel_at_period_end !== subscription.cancelAtPeriodEnd
+  ) {
+    await auditBilling(subscription.teamId, "customer.subscription.updated", {
+      plan: plan ?? subscription.plan,
+      status: sub.status,
+      cancelAtPeriodEnd: sub.cancel_at_period_end,
+    });
+  }
 }
 
 async function handleSubscriptionDeleted(sub: Stripe.Subscription) {
+  const existing = await prisma.subscription.findUnique({
+    where: { stripeSubscriptionId: sub.id },
+    select: { teamId: true },
+  });
+  await auditBilling(existing?.teamId, "customer.subscription.deleted", { plan: "FREE" });
   // Downgrade to FREE when subscription is fully canceled
   await prisma.subscription.updateMany({
     where: { stripeSubscriptionId: sub.id },
@@ -129,8 +161,7 @@ async function handleSubscriptionDeleted(sub: Stripe.Subscription) {
 }
 
 async function handlePaymentFailed(invoice: Stripe.Invoice) {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const subId = (invoice as any).subscription as string;
+  const subId = invoiceSubscriptionId(invoice);
   if (!subId) return;
   await prisma.subscription.updateMany({
     where: { stripeSubscriptionId: subId },
@@ -139,8 +170,7 @@ async function handlePaymentFailed(invoice: Stripe.Invoice) {
 }
 
 async function handleInvoicePaid(invoice: Stripe.Invoice) {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const subId = (invoice as any).subscription as string;
+  const subId = invoiceSubscriptionId(invoice);
   if (!subId) return;
   // Only reactivate if the subscription is not already canceled
   await prisma.subscription.updateMany({

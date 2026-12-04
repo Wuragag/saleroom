@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  collectSyncedBlockIds,
   findFormBlockSchema,
   missingRequiredFields,
 } from "@/lib/form-submission-validation";
@@ -40,3 +41,25 @@ describe("form submission validation", () => {
   });
 });
 
+describe("collectSyncedBlockIds", () => {
+  it("returns the top-level synced blocks a page embeds, deduped", () => {
+    const tab = JSON.stringify({
+      type: "doc",
+      content: [
+        { type: "syncedBlock", attrs: { syncedBlockId: "sb1" } },
+        { type: "paragraph" },
+        { type: "syncedBlock", attrs: { syncedBlockId: "sb1" } },
+      ],
+    });
+    const other = JSON.stringify({ type: "doc", content: [{ type: "syncedBlock", attrs: { syncedBlockId: "sb2" } }] });
+    expect(collectSyncedBlockIds([tab, other, "not json"]).sort()).toEqual(["sb1", "sb2"]);
+  });
+
+  it("ignores nested references (the renderer resolves top level only)", () => {
+    const doc = JSON.stringify({
+      type: "doc",
+      content: [{ type: "columns", content: [{ type: "syncedBlock", attrs: { syncedBlockId: "deep" } }] }],
+    });
+    expect(collectSyncedBlockIds([doc])).toEqual([]);
+  });
+});

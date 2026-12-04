@@ -15,6 +15,7 @@
  * A CTA click or file download re-derives the session's engagement right
  * away (src/lib/buyer-engagement.ts), so High Intent and the "someone is
  * reading" alert don't wait for the next heartbeat.
+ * Header: x-buyer-token — the session's write token from POST /api/buyer/session.
  */
 
 import { NextRequest, NextResponse } from "next/server";
@@ -24,9 +25,11 @@ import { withErrorHandler, safeJson } from "@/lib/api-error";
 import { isBotUserAgent } from "@/lib/bot-detect";
 import { isBuyerEventType, sanitizeEventMetadata } from "@/lib/buyer-events";
 import { refreshSessionEngagement } from "@/lib/buyer-engagement";
+import { BUYER_WRITE_TOKEN_HEADER, verifyBuyerWriteToken } from "@/lib/buyer-write-token";
+import { pageAuthSecret } from "@/lib/page-gate";
 
 // Rate limit: 30 event batches per minute per IP
-const limiter = rateLimit({ limit: 30, window: "60s" });
+const limiter = rateLimit({ limit: 30, window: "60s", prefix: "buyer-events" });
 
 const MAX_EVENTS_PER_BATCH = 50;
 
@@ -54,6 +57,11 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
 
   if (events.length > MAX_EVENTS_PER_BATCH) {
     return NextResponse.json({ error: "Too many events" }, { status: 400 });
+  }
+
+  // Only the client that started the session holds its write token.
+  if (!verifyBuyerWriteToken(sessionId, req.headers.get(BUYER_WRITE_TOKEN_HEADER), pageAuthSecret())) {
+    return NextResponse.json({ error: "Session not found" }, { status: 404 });
   }
 
   // One lookup per batch: the session must exist and its page still be

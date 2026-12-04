@@ -2,8 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { checkPageAccess } from "@/lib/team-auth";
 import { strongestIntent } from "@/lib/engagement-score";
-import { sharePageWithContacts, MAX_SHARE_CONTACTS } from "@/lib/page-share";
-import { withErrorHandler } from "@/lib/api-error";
+import { sharePageWithContacts, MAX_SHARE_CONTACTS, ShareEmailLimitError } from "@/lib/page-share";
+import { withErrorHandler, safeJson } from "@/lib/api-error";
+import { rateLimit } from "@/lib/rate-limit";
+
+const shareLimiter = rateLimit({ limit: 30, window: "60s", prefix: "page-share" });
 
 /**
  * GET /api/pages/[id]/contacts
@@ -82,11 +85,17 @@ export const POST = withErrorHandler(async (
     return NextResponse.json({ error: access.reason }, { status });
   }
 
-  const body = await req.json();
-  const { contacts: contactInputs, sendEmail } = body as {
-    contacts: Array<{ email: string; name?: string; company?: string }>;
-    sendEmail?: boolean;
-  };
+  const { success } = await shareLimiter.limit(`user:${access.session?.user?.id}`);
+  if (!success) {
+    return NextResponse.json({ error: "Too many requests" }, { status: 429 });
+  }
+
+  const body = await safeJson<{
+    contacts?: Array<{ email?: unknown; name?: unknown; company?: unknown }>;
+    sendEmail?: unknown;
+  }>(req);
+  const contactInputs = body?.contacts;
+  const sendEmail = body?.sendEmail === true;
 
   if (!Array.isArray(contactInputs) || contactInputs.length === 0) {
     return NextResponse.json({ error: "contacts array is required" }, { status: 400 });
@@ -97,6 +106,18 @@ export const POST = withErrorHandler(async (
       { error: `Maximum ${MAX_SHARE_CONTACTS} contacts per request` },
       { status: 400 }
     );
+  }
+
+  const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  const str = (v: unknown, max: number) =>
+    typeof v === "string" && v.trim() ? v.trim().slice(0, max) : undefined;
+  const cleaned: Array<{ email: string; name?: string; company?: string }> = [];
+  for (const c of contactInputs) {
+    const email = typeof c?.email === "string" ? c.email.trim().toLowerCase() : "";
+    if (!email || email.length > 254 || !EMAIL_RE.test(email)) {
+      return NextResponse.json({ error: "Each contact needs a valid email" }, { status: 400 });
+    }
+    cleaned.push({ email, name: str(c.name, 120), company: str(c.company, 120) });
   }
 
   const page = await prisma.page.findUnique({
@@ -111,13 +132,20 @@ export const POST = withErrorHandler(async (
   // Derive origin from the actual incoming request rather than a possibly
   // unset/misconfigured NEXTAUTH_URL — that fallback previously meant share
   // links sent to real prospects could contain http://localhost:3000.
-  const created = await sharePageWithContacts({
-    page,
-    contacts: contactInputs,
-    sendEmail: !!sendEmail,
-    senderName: access.session?.user?.name ?? "Someone",
-    appUrl: req.nextUrl.origin,
-  });
-
-  return NextResponse.json({ contacts: created });
+  try {
+    const created = await sharePageWithContacts({
+      page,
+      contacts: cleaned,
+      sendEmail,
+      senderName: access.session?.user?.name ?? "Someone",
+      senderUserId: access.session!.user!.id!,
+      appUrl: req.nextUrl.origin,
+    });
+    return NextResponse.json({ contacts: created });
+  } catch (err) {
+    if (err instanceof ShareEmailLimitError) {
+      return NextResponse.json({ error: err.message, code: "SHARE_EMAIL_LIMIT" }, { status: 429 });
+    }
+    throw err;
+  }
 });

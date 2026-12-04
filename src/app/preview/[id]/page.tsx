@@ -42,7 +42,7 @@ export default async function PreviewPage({
   const isDark = isDarkBackground(page.background);
 
   // Same pipeline as /p/[slug]: synced references resolve, tabs render to
-  // final HTML, and the MAP is fetched here (the public /api/map/[slug]
+  // final HTML, and the MAP is fetched here (the public /p/[slug]/map
   // endpoint only serves published pages).
   const [tabs, mapRecord] = await Promise.all([
     Promise.all(
@@ -186,7 +186,7 @@ export default async function PreviewPage({
       eyebrow={overlayHero ? undefined : hero.eyebrow}
       title={overlayHero ? undefined : hero.title}
       subtitle={overlayHero ? undefined : hero.subtitle}
-      trailing={<PublishedFormHydrator pageId={page.id} accentColor={accentColor} />}
+      trailing={<PublishedFormHydrator pageId={page.id} accentColor={accentColor} preview />}
     >
       <TabbedPageView
         tabs={tabs}

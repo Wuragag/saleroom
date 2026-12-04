@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { checkPageAccess } from "@/lib/team-auth";
 import { withErrorHandler, safeJson } from "@/lib/api-error";
 import { rescorePage } from "@/lib/buyer-engagement";
+import { parseTabContent, parseTabName } from "@/lib/tab-input";
 
 export const PUT = withErrorHandler(async (
   request: Request,
@@ -27,22 +28,20 @@ export const PUT = withErrorHandler(async (
   }
 
   const body = await safeJson<{ name?: unknown; content?: unknown; isPricing?: unknown }>(request);
-  if (!body) {
-    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
+  if (!body || typeof body !== "object") {
+    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
   }
 
   const updateData: { name?: string; content?: string; isPricing?: boolean | null } = {};
   if (body.name !== undefined) {
-    if (typeof body.name !== "string" || !body.name.trim()) {
-      return NextResponse.json({ error: "name must be a non-empty string" }, { status: 400 });
-    }
-    updateData.name = body.name.trim().slice(0, 120);
+    const name = parseTabName(body.name);
+    if (!name.ok) return NextResponse.json({ error: name.error }, { status: 400 });
+    updateData.name = name.value;
   }
   if (body.content !== undefined) {
-    if (typeof body.content !== "string") {
-      return NextResponse.json({ error: "content must be a string" }, { status: 400 });
-    }
-    updateData.content = body.content;
+    const content = parseTabContent(body.content);
+    if (!content.ok) return NextResponse.json({ error: content.error }, { status: 400 });
+    updateData.content = content.value;
   }
   // true/false = seller's explicit pricing-tab choice; null = back to the
   // name heuristic (engagement-score.ts tabIsPricing).

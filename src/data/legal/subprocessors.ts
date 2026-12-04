@@ -43,7 +43,7 @@ export const SUBPROCESSORS: Subprocessor[] = [
   {
     name: "Upstash (Redis)",
     purpose: "Rate limiting and throttling",
-    data: "Short-lived counters keyed by IP address or email address; expire within minutes.",
+    data: "Short-lived counters keyed by IP address, email address or user id; expire within minutes to one day.",
     location: "Region selected at deployment",
     transfer: "EU Standard Contractual Clauses",
   },

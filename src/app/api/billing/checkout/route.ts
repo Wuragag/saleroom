@@ -2,8 +2,9 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getStripe, PLAN_PRICE_MAP } from "@/lib/stripe";
 import { requireTeamOwner } from "@/lib/team-auth";
+import { withErrorHandler } from "@/lib/api-error";
 
-export async function POST(request: Request) {
+export const POST = withErrorHandler(async (request: Request) => {
   // Billing changes are owner-only (matches the billing portal route).
   const ownerCheck = await requireTeamOwner();
   if (!ownerCheck.authorized) {
@@ -85,4 +86,4 @@ export async function POST(request: Request) {
       { status: 500 }
     );
   }
-}
+});

@@ -15,6 +15,7 @@
  * Tab ids are validated against the page's real tabs and the tab *name* is
  * taken from the database: a client-supplied name used to land verbatim in
  * the seller's timeline and the MCP activity feed.
+ * Header: x-buyer-token — the session's write token from POST /api/buyer/session.
  */
 
 import { NextRequest, NextResponse } from "next/server";
@@ -23,9 +24,11 @@ import { rateLimit, getClientIp } from "@/lib/rate-limit";
 import { withErrorHandler, safeJson } from "@/lib/api-error";
 import { isBotUserAgent } from "@/lib/bot-detect";
 import { refreshSessionEngagement } from "@/lib/buyer-engagement";
+import { BUYER_WRITE_TOKEN_HEADER, verifyBuyerWriteToken } from "@/lib/buyer-write-token";
+import { pageAuthSecret } from "@/lib/page-gate";
 
 // Rate limit: 60 heartbeats per minute per IP (client sends every ~60s)
-const limiter = rateLimit({ limit: 60, window: "60s" });
+const limiter = rateLimit({ limit: 60, window: "60s", prefix: "buyer-heartbeat" });
 
 /**
  * Slack between the client's visible-time and the server's wall clock: the
@@ -53,6 +56,11 @@ export const PATCH = withErrorHandler(async (
   }
 
   const { sessionId } = await params;
+  // Only the client that started the session holds its write token.
+  if (!verifyBuyerWriteToken(sessionId, req.headers.get(BUYER_WRITE_TOKEN_HEADER), pageAuthSecret())) {
+    return NextResponse.json({ error: "Session not found" }, { status: 404 });
+  }
+
   const body = await safeJson<HeartbeatBody>(req);
   if (!body) {
     return NextResponse.json({ error: "Invalid body" }, { status: 400 });

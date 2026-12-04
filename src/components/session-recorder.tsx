@@ -31,6 +31,8 @@ const CHECKOUT_INTERVAL_MS = 5 * 60_000;
 
 interface Props {
   sessionId: string;
+  /** The session's write token (x-buyer-token), from POST /api/buyer/session. */
+  writeToken: string;
 }
 
 function newStreamId(): string {
@@ -41,7 +43,7 @@ function newStreamId(): string {
   }
 }
 
-export function SessionRecorder({ sessionId }: Props) {
+export function SessionRecorder({ sessionId, writeToken }: Props) {
   const bufferRef = useRef<eventWithTime[]>([]);
   const chunkIndexRef = useRef(0);
 
@@ -54,6 +56,7 @@ export function SessionRecorder({ sessionId }: Props) {
     const streamId = newStreamId();
 
     const url = `${RECORDING_API}/${sessionId}/recording?s=${streamId}`;
+    const headers = { "Content-Type": "application/json", "x-buyer-token": writeToken };
     let stopped = false;
     let sending = false;
     let firstFlushTimer: ReturnType<typeof setTimeout> | undefined;
@@ -97,7 +100,7 @@ export function SessionRecorder({ sessionId }: Props) {
       try {
         const res = await fetch(`${url}&c=${chunkIndex}`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers,
           body: JSON.stringify(batch),
         });
         if (res.ok) {
@@ -133,7 +136,7 @@ export function SessionRecorder({ sessionId }: Props) {
         fetch(`${url}&c=${chunkIndex}`, {
           method: "POST",
           keepalive: true,
-          headers: { "Content-Type": "application/json" },
+          headers,
           body: JSON.stringify(events),
         }).catch(() => {/* non-critical */});
       } catch {/* ignore */}
@@ -180,7 +183,7 @@ export function SessionRecorder({ sessionId }: Props) {
       flushFinal(); // send whatever remains before tearing down
       stopRecording();
     };
-  }, [sessionId]);
+  }, [sessionId, writeToken]);
 
   return null;
 }

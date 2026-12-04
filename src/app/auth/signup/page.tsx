@@ -9,6 +9,7 @@ import { apiClient, ApiError } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 import { AuthLayout } from "@/components/auth-layout";
 import { cn } from "@/lib/utils";
+import { PASSWORD_MIN_LENGTH } from "@/lib/password-policy";
 
 const STRENGTH = [
   { label: "Too short", bar: "bg-destructive", text: "text-destructive" },
@@ -28,12 +29,13 @@ export default function SignUpPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(false);
 
   // Live strength: length + letter/number/symbol mix → 0–3
   const strength = useMemo(() => {
     if (!password) return 0;
-    if (password.length < 8) return 1;
+    if (password.length < PASSWORD_MIN_LENGTH) return 1;
     let s = 1;
     if (/[a-zA-Z]/.test(password) && /[0-9]/.test(password)) s++;
     if (password.length >= 12 || /[^a-zA-Z0-9]/.test(password)) s++;
@@ -43,6 +45,7 @@ export default function SignUpPage() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError("");
+    setNotice("");
 
     const trimmedName = name.trim();
     if (!trimmedName) {
@@ -50,8 +53,8 @@ export default function SignUpPage() {
       return;
     }
 
-    if (password.length < 8) {
-      setError("Password must be at least 8 characters");
+    if (password.length < PASSWORD_MIN_LENGTH) {
+      setError(`Password must be at least ${PASSWORD_MIN_LENGTH} characters`);
       return;
     }
 
@@ -78,8 +81,10 @@ export default function SignUpPage() {
     });
 
     if (signInRes?.error) {
+      // The signup API answers the same way when the address already has an
+      // account (no account enumeration); the owner got an email instead.
       setLoading(false);
-      router.push("/auth/signin");
+      setNotice(`If ${email} already has an account, we've sent it an email with a sign-in link.`);
     } else {
       router.push("/onboarding");
       router.refresh();
@@ -103,6 +108,18 @@ export default function SignUpPage() {
       </p>
 
       <form onSubmit={handleSubmit} className="mt-7 space-y-4">
+        {notice && !error && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="rounded-lg border border-border bg-info-subtle px-3 py-2.5 text-small text-info-subtle-foreground"
+          >
+            {notice}{" "}
+            <Link href="/auth/signin" className="font-medium underline">
+              Sign in
+            </Link>
+          </div>
+        )}
         {error && (
           <div
             id="signup-error"
@@ -171,10 +188,10 @@ export default function SignUpPage() {
               type={showPassword ? "text" : "password"}
               autoComplete="new-password"
               required
-              minLength={8}
+              minLength={PASSWORD_MIN_LENGTH}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder="At least 8 characters"
+              placeholder={`At least ${PASSWORD_MIN_LENGTH} characters`}
               aria-describedby="password-strength"
               className={cn(inputClass, "pr-10")}
             />

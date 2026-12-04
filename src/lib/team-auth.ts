@@ -6,9 +6,14 @@ export type PagePermission = "view" | "edit" | "delete";
 
 /**
  * The Prisma `where` for pages a user may see in their workspace: every TEAM
- * page in their team plus their own PRIVATE pages (or, with no team, only their
- * own pages). Single source of truth so the dashboard list and the activity
- * feed can never diverge on who-can-see-what.
+ * page in their team, their own PRIVATE pages in that team, and their own
+ * legacy teamless pages. Single source of truth so the dashboard list, the
+ * activity feed and the MCP tools can never diverge on who-can-see-what.
+ *
+ * Pages that belong to a team the user is NOT in never match — not even ones
+ * they created. A rep removed from a team keeps nothing of it: the old
+ * `{ userId }` fallback handed a removed member every page they had created
+ * there, buyer data included.
  */
 export function accessiblePageWhere(
   userId: string,
@@ -18,13 +23,11 @@ export function accessiblePageWhere(
     ? {
         OR: [
           { teamId, visibility: "TEAM" },
-          { userId, visibility: "PRIVATE" },
-          // The user's own teamless pages (created before joining, or whose
-          // team link was cleared) — checkPageAccessFor already allows these.
-          { userId, teamId: null },
+          { teamId, userId, visibility: "PRIVATE" },
+          { teamId: null, userId },
         ],
       }
-    : { userId };
+    : { teamId: null, userId };
 }
 
 interface AuthResult {
@@ -87,13 +90,23 @@ export async function checkPageAccessFor(
 
   const isCreator = page.userId === userId;
 
-  // Private page: only creator has any access
+  // Private page: only the creator has any access — and, for a team page,
+  // only while they are still a member of that team (a removed rep must not
+  // keep their private pages, which hold the team's buyer data).
   if (page.visibility === "PRIVATE") {
-    return {
-      authorized: isCreator,
-      page,
-      reason: isCreator ? undefined : "This is a private page",
-    };
+    if (!isCreator) {
+      return { authorized: false, page, reason: "This is a private page" };
+    }
+    if (page.teamId) {
+      const membership = await prisma.teamMember.findUnique({
+        where: { userId_teamId: { userId, teamId: page.teamId } },
+        select: { id: true },
+      });
+      if (!membership) {
+        return { authorized: false, page, reason: "Not a team member" };
+      }
+    }
+    return { authorized: true, page };
   }
 
   // Team page: check team membership

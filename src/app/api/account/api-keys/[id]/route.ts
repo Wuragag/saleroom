@@ -2,10 +2,11 @@ import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { withErrorHandler } from "@/lib/api-error";
+import { auditSession } from "@/lib/audit-log";
 
 /** DELETE /api/account/api-keys/[id] — revoke one of the caller's own keys. */
 export const DELETE = withErrorHandler(async (
-  _request: Request,
+  request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) => {
   const session = await auth();
@@ -21,5 +22,6 @@ export const DELETE = withErrorHandler(async (
   if (result.count === 0) {
     return NextResponse.json({ error: "API key not found" }, { status: 404 });
   }
+  await auditSession(session, "api_key.revoked", request, { meta: { keyId: id } });
   return new NextResponse(null, { status: 204 });
 });

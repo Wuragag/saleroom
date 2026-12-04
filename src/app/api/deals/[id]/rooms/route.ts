@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { checkDealAccess } from "@/lib/deal-auth";
+import { checkDealAccess, sameTenant } from "@/lib/deal-auth";
 import { checkPageAccess } from "@/lib/team-auth";
 import { withErrorHandler, safeJson } from "@/lib/api-error";
 
@@ -30,6 +30,10 @@ export const POST = withErrorHandler(async (
   if (!pageAccess.authorized) {
     const status = pageAccess.reason === "Page not found" ? 404 : 403;
     return NextResponse.json({ error: pageAccess.reason }, { status });
+  }
+
+  if (!sameTenant(pageAccess.page.teamId, access.deal.teamId)) {
+    return NextResponse.json({ error: "This page belongs to a different workspace than the deal" }, { status: 400 });
   }
 
   // dealId guard makes the link atomic; already-linked-here is idempotent.

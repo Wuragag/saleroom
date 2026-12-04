@@ -17,6 +17,11 @@ export interface McpCaller {
   credentialId: string;
   /** Human label: key name or connected app name. */
   label: string;
+  /**
+   * Granted scopes ("read", "write"). API keys are full-access; an OAuth
+   * grant carries what the user approved on the consent screen.
+   */
+  scopes: string[];
 }
 
 export async function authenticateMcpRequest(request: Request): Promise<McpCaller | null> {
@@ -26,14 +31,26 @@ export async function authenticateMcpRequest(request: Request): Promise<McpCalle
   if (looksLikeApiKey(token)) {
     const key = await authenticateApiKey(request);
     return key
-      ? { userId: key.userId, kind: "api_key", credentialId: key.keyId, label: key.keyName }
+      ? {
+          userId: key.userId,
+          kind: "api_key",
+          credentialId: key.keyId,
+          label: key.keyName,
+          scopes: ["read", "write"],
+        }
       : null;
   }
 
   if (isAccessToken(token)) {
     const grant = await authenticateAccessToken(token);
     return grant
-      ? { userId: grant.userId, kind: "oauth", credentialId: grant.tokenId, label: grant.clientName }
+      ? {
+          userId: grant.userId,
+          kind: "oauth",
+          credentialId: grant.tokenId,
+          label: grant.clientName,
+          scopes: grant.scope.split(/\s+/).filter(Boolean),
+        }
       : null;
   }
 

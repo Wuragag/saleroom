@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { getUserTeamId } from "@/lib/team-auth";
 import { AI_CREDIT_COSTS, InsufficientCreditsError, chargeCredits } from "@/lib/ai-credits";
 import {
+  asPromptData,
   buildImportSystemPrompt,
   callClaudeWithRetries,
   extractJson,
@@ -71,7 +72,7 @@ export async function processImportedPage(
       messages: [
         {
           role: "user",
-          content: `Convert the following document text into Tiptap JSON:\n\n${page.importText}`,
+          content: `Convert the following document text into Tiptap JSON:\n\n${asPromptData("document", page.importText)}`,
         },
       ],
     });
@@ -80,12 +81,16 @@ export async function processImportedPage(
       title?: string;
       content?: unknown;
     } | null;
-    const content = parsed ? sanitizeDoc(parsed.content) : null;
+    // The source is a third-party file: standard rich text only, and no
+    // media (see SanitizeDocOptions.standardNodesOnly).
+    const content = parsed
+      ? sanitizeDoc(parsed.content, { standardNodesOnly: true, mediaAllowlist: new Set() })
+      : null;
 
     if (!parsed || !content) {
       const error = parsed
         ? "AI returned unsupported document content. Please retry the import."
-        : `AI returned invalid output. Raw start: ${responseText.slice(0, 120)}`;
+        : "AI returned output we couldn't use. Please retry the import.";
       console.error("Claude import response was unusable:", responseText.slice(0, 500));
       await prisma.page.update({
         where: { id: pageId },
@@ -144,12 +149,14 @@ export async function processImportedPage(
       return { status: "error", error: err.message, code: err.code };
     }
 
-    const errorMessage = err instanceof Error ? err.message : "Unknown error";
+    // Raw provider/SDK errors can carry request details: they go to the
+    // server log above, the user gets a generic message.
+    const errorMessage = "AI processing failed. Please retry the import.";
     await prisma.page.update({
       where: { id: pageId },
       data: {
         importStatus: "error",
-        importError: `AI processing failed: ${errorMessage}`,
+        importError: errorMessage,
       },
     });
     return { status: "error", error: errorMessage };

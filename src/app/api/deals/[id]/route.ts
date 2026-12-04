@@ -13,6 +13,7 @@ import {
   withResourceLock,
 } from "@/lib/plan-limits";
 import type { DealStatus, Prisma } from "@/generated/prisma";
+import { auditSession } from "@/lib/audit-log";
 
 function accessStatus(access: { session: unknown; reason?: string }): number {
   return !access.session ? 401 : access.reason === "Deal not found" ? 404 : 403;
@@ -213,5 +214,9 @@ export const DELETE = withErrorHandler(async (
     return NextResponse.json({ error: access.reason }, { status: accessStatus(access) });
   }
   await prisma.deal.delete({ where: { id } });
+  await auditSession(access.session, "deal.deleted", request, {
+    teamId: access.deal?.teamId ?? null,
+    meta: { dealId: id, name: access.deal?.name, ownerId: access.deal?.ownerId },
+  });
   return new NextResponse(null, { status: 204 });
 });

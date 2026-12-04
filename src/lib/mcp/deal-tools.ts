@@ -6,9 +6,10 @@
  * (ownership reassignment is deliberately not exposed here).
  */
 import { z } from "zod";
+import { UNTRUSTED_NOTICE, untrustedText } from "@/lib/untrusted";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { prisma } from "@/lib/prisma";
-import { checkDealAccessFor } from "@/lib/deal-auth";
+import { checkDealAccessFor, sameTenant } from "@/lib/deal-auth";
 import { checkPageAccessFor } from "@/lib/team-auth";
 import { listDealsWithRollups, getDealDetail } from "@/lib/deal-queries";
 import { loadDealActivity } from "@/lib/deal-activity";
@@ -198,7 +199,15 @@ export function registerDealTools(server: McpServer, p: McpPrincipal) {
               (c.company?.name ?? "").toLowerCase().includes(q)
           )
         : rows;
-      return ok({ contacts: filtered.slice(0, limit ?? 100) });
+      // Names, titles and companies can come from an email gate a visitor
+      // filled in; defang them like every other visitor-written field.
+      const contacts = filtered.slice(0, limit ?? 100).map((c) => ({
+        ...c,
+        name: untrustedText(c.name, 200) ?? "",
+        title: untrustedText(c.title, 200),
+        company: c.company ? { ...c.company, name: untrustedText(c.company.name, 200) ?? "" } : null,
+      }));
+      return ok({ notice: UNTRUSTED_NOTICE, contacts });
     })
   );
 
@@ -218,7 +227,10 @@ export function registerDealTools(server: McpServer, p: McpPrincipal) {
       const rows = await listCompanies(p.userId, p.teamId);
       const q = query?.trim().toLowerCase();
       const filtered = q ? rows.filter((c) => c.name.toLowerCase().includes(q)) : rows;
-      return ok({ companies: filtered.slice(0, limit ?? 100) });
+      const companies = filtered
+        .slice(0, limit ?? 100)
+        .map((c) => ({ ...c, name: untrustedText(c.name, 200) ?? "" }));
+      return ok({ notice: UNTRUSTED_NOTICE, companies });
     })
   );
 
@@ -259,6 +271,9 @@ export function registerDealTools(server: McpServer, p: McpPrincipal) {
         const pageAccess = await checkPageAccessFor(p.userId, pageId, "edit");
         if (!pageAccess.authorized) return denied(pageAccess.reason);
         if (pageAccess.page.dealId) return fail("This page is already linked to a deal");
+        if (!sameTenant(pageAccess.page.teamId, p.teamId)) {
+          return fail("This page belongs to a different workspace than the deal");
+        }
       }
 
       const companyId = company?.trim() ? await resolveCompany(scope, company.trim()) : null;
@@ -472,6 +487,9 @@ export function registerDealTools(server: McpServer, p: McpPrincipal) {
       if (!access.authorized) return denied(access.reason);
       const pageAccess = await checkPageAccessFor(p.userId, pageId, "edit");
       if (!pageAccess.authorized) return denied(pageAccess.reason);
+      if (!sameTenant(pageAccess.page.teamId, access.deal.teamId)) {
+        return fail("This page belongs to a different workspace than the deal");
+      }
 
       // dealId guard makes the link atomic; already-linked-here is idempotent.
       const linked = await prisma.page.updateMany({

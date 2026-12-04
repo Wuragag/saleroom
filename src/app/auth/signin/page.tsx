@@ -7,6 +7,7 @@ import Link from "next/link";
 import { Loader2, Eye, EyeOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { AuthLayout } from "@/components/auth-layout";
+import { safeCallbackPath } from "@/lib/safe-redirect";
 
 // ── Quotes ────────────────────────────────────────────────────────────────────
 const QUOTES = [
@@ -78,15 +79,19 @@ function LoadingScreen() {
 function SignInForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  // Validate callbackUrl is a safe relative path (prevent open redirect)
-  const rawCallback = searchParams.get("callbackUrl") ?? "/";
-  const callbackUrl = rawCallback.startsWith("/") && !rawCallback.startsWith("//") ? rawCallback : "/";
+  // Only ever redirect to a path on this site (see safeCallbackPath for why a
+  // prefix check isn't enough: "/\evil.com" resolves off-site).
+  const callbackUrl = safeCallbackPath(searchParams.get("callbackUrl"));
+  const emailChanged = searchParams.get("emailChanged") === "1";
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  // Second step for accounts with two-factor authentication (auth.ts).
+  const [needsOtp, setNeedsOtp] = useState(false);
+  const [otp, setOtp] = useState("");
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -97,11 +102,21 @@ function SignInForm() {
       const res = await signIn("credentials", {
         email,
         password,
+        ...(needsOtp ? { otp } : {}),
         redirect: false,
       });
 
-      if (res?.error) {
+      if (res?.code === "mfa_required") {
         setLoading(false);
+        setNeedsOtp(true);
+      } else if (res?.code === "mfa_invalid") {
+        setLoading(false);
+        setOtp("");
+        setError("That code didn't work. Enter the current code from your authenticator app (each code works once, so wait for a new one if you just used it), or a recovery code.");
+      } else if (res?.error) {
+        setLoading(false);
+        setNeedsOtp(false);
+        setOtp("");
         setError("Invalid email or password");
       } else {
         // Keep loading=true while navigating
@@ -132,6 +147,14 @@ function SignInForm() {
       </p>
 
       <form onSubmit={handleSubmit} className="mt-7 space-y-4">
+        {emailChanged && !error && (
+          <div
+            role="status"
+            className="rounded-lg border border-border bg-success-subtle px-3 py-2.5 text-small text-success-subtle-foreground"
+          >
+            Your email was changed. Sign in with your new address.
+          </div>
+        )}
         {error && (
           <div
             id="signin-error"
@@ -199,10 +222,35 @@ function SignInForm() {
           </div>
         </div>
 
+        {/* Second factor */}
+        {needsOtp && (
+          <div className="space-y-1.5">
+            <label className="text-small font-medium text-foreground" htmlFor="otp">
+              Authentication code
+            </label>
+            <input
+              id="otp"
+              inputMode="text"
+              autoComplete="one-time-code"
+              autoFocus
+              required
+              value={otp}
+              onChange={(e) => setOtp(e.target.value)}
+              placeholder="6-digit code or recovery code"
+              aria-invalid={error ? true : undefined}
+              aria-describedby={error ? "signin-error" : "otp-help"}
+              className="h-10 w-full rounded-lg border-[1.5px] border-border-strong bg-card px-3.5 text-body text-foreground placeholder:text-muted-foreground transition-all focus:border-foreground focus:shadow-ring-soft focus:outline-none"
+            />
+            <p id="otp-help" className="text-2xs text-muted-foreground">
+              Open your authenticator app, or use one of your recovery codes.
+            </p>
+          </div>
+        )}
+
         {/* Submit */}
         <Button type="submit" size="lg" disabled={loading} className="mt-1 w-full">
           {loading && <Loader2 className="h-4 w-4 animate-spin" />}
-          {loading ? "Signing in…" : "Sign in"}
+          {loading ? "Signing in…" : needsOtp ? "Verify and sign in" : "Sign in"}
         </Button>
       </form>
 

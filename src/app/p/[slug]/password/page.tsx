@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { notFound, redirect } from "next/navigation";
 import { cookies } from "next/headers";
-import crypto from "crypto";
+import { pageAuthCookieName, pageAuthSecret, verifyPageAuthToken } from "@/lib/page-gate";
 import { Lock } from "lucide-react";
 import { PubGate, PUB_GATE_STYLES } from "@/components/pub-gate";
 
@@ -38,14 +38,10 @@ export default async function PasswordPage({
 
   // If already authenticated, redirect to the page
   const cookieStore = await cookies();
-  const token = cookieStore.get(`page_auth_${page.id}`)?.value;
-  const secret = process.env.AUTH_SECRET || process.env.NEXTAUTH_SECRET;
-  if (!secret) throw new Error("AUTH_SECRET or NEXTAUTH_SECRET must be set");
-  const expected = crypto
-    .createHmac("sha256", secret)
-    .update(`${page.id}:${page.password}`)
-    .digest("hex");
-  if (token === expected) redirect(`/p/${page.slug}`);
+  const token = cookieStore.get(pageAuthCookieName(page.id))?.value;
+  if (verifyPageAuthToken(token, page.id, page.password, pageAuthSecret())) {
+    redirect(`/p/${page.slug}`);
+  }
 
   const hasError = resolvedSearchParams.error === "1";
 
