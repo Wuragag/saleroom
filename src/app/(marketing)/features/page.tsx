@@ -1,11 +1,10 @@
 import type { Metadata } from "next"
+import Link from "next/link"
 import { FEATURES } from "@/data/marketing/features"
-import { PageHero, FeatureCard, CTABanner } from "@/components/marketing/shared"
-import { ProductFrame } from "@/components/marketing/product-ui"
-import ScrollReveal from "@/components/marketing/ScrollReveal"
+import { Closing, PageHero } from "@/components/marketing/shared"
 import { pageTitle } from "@/lib/seo"
 
-const DESCRIPTION = "Everything Dealbeam does, and nothing it doesn't: the page builder, sharing and access gates, buyer intelligence, AI Write and import, mutual action plans and deals, teams and brand."
+const DESCRIPTION = "What Dealbeam does: the page builder, sharing and access, buyer analytics, AI Write and import, action plans and deals, the Claude and ChatGPT connector, and team brand."
 
 export const metadata: Metadata = {
   title: pageTitle("Features"),
@@ -18,33 +17,29 @@ export default function FeaturesPage() {
   return (
     <>
       <PageHero
-        label="Features"
-        heading="Everything the deal needs."
-        headingAccent="Nothing it doesn't."
-        subtitle="Six surfaces, each documented and shipped. Pick one to see it in detail."
+        formNo="Features"
+        heading="Seven parts, all shipped."
+        subtitle="Each one is built, documented and in the product today. What isn't built yet is listed on the home page, under Part 6."
         crumbs={[{ name: "Home", path: "/" }, { name: "Features", path: "/features" }]}
+        note={`${FEATURES.length} entries`}
       />
-      <section className="mk-section-tight" style={{ paddingTop: 8 }} aria-label="Feature list">
+      <section className="mk-page-body" aria-label="Feature list">
         <div className="mk-container">
-          <div className="mk-grid-2">
+          <ol className="mk-index">
             {FEATURES.map((f, i) => (
-              <ScrollReveal key={f.slug} delay={(i % 2) * 90} distance={18}>
-                <FeatureCard
-                  title={f.title}
-                  description={f.description}
-                  label={f.label}
-                  href={`/features/${f.slug}`}
-                  preview={<ProductFrame visual={f.visual} live={false} />}
-                />
-              </ScrollReveal>
+              <li key={f.slug}>
+                <Link href={`/features/${f.slug}`} className="mk-index-row">
+                  <span className="n">{String(i + 1).padStart(2, "0")}</span>
+                  <h2 className="mk-h3">{f.title}</h2>
+                  <p>{f.description}</p>
+                  <span className="arrow" aria-hidden>→</span>
+                </Link>
+              </li>
             ))}
-          </div>
+          </ol>
         </div>
       </section>
-      <CTABanner
-        heading="See it with your own deal."
-        subtitle="Free until you need a second page. No credit card, no buyer login."
-      />
+      <Closing heading="See it on your own deal." subtitle="Free until you need a second page. No card, and no sign-up for your buyer." />
     </>
   )
 }

@@ -1,5 +1,5 @@
 import type { Metadata } from "next"
-import { IBM_Plex_Mono } from "next/font/google"
+import { Archivo, Courier_Prime } from "next/font/google"
 import Navbar from "@/components/marketing/Navbar"
 import Footer from "@/components/marketing/Footer"
 import JsonLd from "@/components/marketing/JsonLd"
@@ -7,18 +7,26 @@ import { APP_NAME } from "@/lib/constants"
 import { SITE_DESCRIPTION, SITE_URL, organizationJsonLd, webSiteJsonLd } from "@/lib/seo"
 import "./marketing.css"
 
-// Mono is the marketing site's metadata voice (chapter numbers, labels,
-// captions) — loaded here so it doesn't weigh down the app chrome.
-const mono = IBM_Plex_Mono({
+// Archivo carries all structure (variable width: condensed for display,
+// normal for prose). Courier Prime appears only for values "typed into the
+// form". Both load here so they don't weigh down the app chrome.
+const sans = Archivo({
   subsets: ["latin"],
-  weight: "500", // the only mono weight the site renders
-  variable: "--font-mk-mono",
+  axes: ["wdth"],
+  variable: "--font-mk-sans",
+  display: "swap",
+})
+const typed = Courier_Prime({
+  subsets: ["latin"],
+  weight: ["400", "700"],
+  variable: "--font-mk-typed",
+  display: "swap",
 })
 
 // All marketing pages are fully static — no server-side data fetching needed.
 export const dynamic = "force-static"
 
-const TITLE = `${APP_NAME} — One page. Every deal, in order.`
+const TITLE = `${APP_NAME}: your buyer gets the page, you keep the copy`
 
 /**
  * Site-wide SEO defaults. Pages override title/description/canonical; the
@@ -56,19 +64,14 @@ export const metadata: Metadata = {
 }
 
 /**
- * Marketing visual system: monochrome, light by default, dark opt-in via
- * `data-mk-theme="dark"` on <html> (toggled in the Navbar, persisted in
- * localStorage("mk-theme")). The inline script re-applies the saved theme
- * before first paint so there is no flash. Styles live in ./marketing.css.
+ * Marketing visual system ("two copies"): white paper, canary seller's copy,
+ * carbon-blue print. Light only; styles live in ./marketing.css.
  */
-const THEME_INIT = `try{if(localStorage.getItem("mk-theme")==="dark")document.documentElement.setAttribute("data-mk-theme","dark")}catch(e){}`
-
 export default function MarketingLayout({ children }: { children: React.ReactNode }) {
   return (
     <>
-      <script dangerouslySetInnerHTML={{ __html: THEME_INIT }} />
       <JsonLd data={[organizationJsonLd(), webSiteJsonLd()]} />
-      <div className={`mk-root ${mono.variable}`}>
+      <div className={`mk-root ${sans.variable} ${typed.variable}`}>
         <a href="#main" className="mk-skip">Skip to content</a>
         <Navbar />
         <main id="main">{children}</main>

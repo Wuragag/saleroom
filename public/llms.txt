@@ -13,8 +13,10 @@ A deal page is a web page built in Dealbeam's block editor and split into tabs (
 - Opens and true attention time (only visible-tab time counts; background tabs earn nothing)
 - Per-tab dwell time and per-section scroll depth
 - CTA clicks, downloads, form submissions, shares
-- An engagement score (0–100) and an intent label per visitor: High Intent, Warm or Cold
-- An activity timeline per page; email notifications when a new visitor arrives (throttled)
+- An engagement score (0–100), recomputed on the server, and an intent label per visitor: High Intent, Warm, Cooling or Cold
+- A tab counts as read after 3 seconds of visible time; crawlers and link-preview fetchers are filtered out
+- Forwarded-link detection (a personal link opened in a new browser) and new stakeholders found through the email gate
+- An activity timeline per page; alerts by email or to a Slack channel via an incoming webhook, and a daily digest email at 07:00 UTC on days with activity
 - Opt-in session replay with all text inputs masked, stored privately
 
 ## Other capabilities
@@ -22,7 +24,8 @@ A deal page is a web page built in Dealbeam's block editor and split into tabs (
 - AI Write: describe the deal in one line and a structured draft (title, tabs, pricing, next steps) is built into the live editor
 - Document import: PDF, DOCX or PPTX (≤10 MB) converted into a page
 - Mutual action plans on the page: ordered steps, seller/buyer owner, due dates, target close, live progress
-- A light deals pipeline: custom stages, owners, close dates, time in stage, comments, engagement rolled up per deal (not a CRM)
+- A light deals pipeline: custom stages, owners, close dates, time in stage, comments, engagement rolled up per deal, a buying committee view and an AI deal brief (not a CRM)
+- MCP server: add Dealbeam as a connector in claude.ai or ChatGPT (OAuth 2.1), or use a personal API key in Claude Code or Cursor; the assistant writes pages from Markdown and reads analytics with the user's own permissions
 - Templates (eight built in: Call Recap, Business Proposal, Mutual Action Plan, Competitor Battle Card, Customer Onboarding, Quarterly Business Review, Executive One-Pager, ROI Case Study) and team-saved templates
 - Synced blocks: edit once, update on every page that uses it
 - Team brand kit (colors, logo, fonts, corners) inherited by new pages; Pro can hide the Dealbeam badge
@@ -35,15 +38,15 @@ A deal page is a web page built in Dealbeam's block editor and split into tabs (
 
 ## Not available today
 
-No CRM sync (Salesforce, HubSpot), no Slack alerts, no public webhooks or Zapier, no SSO/SCIM. Calendly and Cal.com are supported as embeds only.
+No CRM sync (Salesforce, HubSpot), no interactive Slack app and no Microsoft Teams (Slack alerts use an incoming webhook), no public webhooks or Zapier, no SSO/SCIM, no team-wide MFA requirement. Calendly and Cal.com are supported as embeds only.
 
 ## Pages
 
 - Home: /
-- Features: /features (page-builder, sharing, analytics, ai-content, action-plans, collaboration under /features/)
+- Features: /features (page-builder, sharing, analytics, ai-content, action-plans, assistants, collaboration under /features/)
 - Pricing and FAQ: /pricing
 - Use cases: /use-cases
-- Examples: /examples
+- Templates: /examples
 - Sign up: /auth/signup
 - Legal: /legal/privacy (privacy policy incl. US state notice), /legal/terms, /legal/cookies, /legal/dpa (data processing addendum + sub-processors), /legal/kvkk (Turkish KVKK disclosure)
 

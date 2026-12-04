@@ -84,15 +84,6 @@ export const STORAGE_ENTRIES: StorageEntry[] = [
     identifies: false,
   },
   {
-    name: "mk-theme",
-    kind: "localStorage",
-    surface: "Marketing site",
-    purpose: "Your light/dark choice for the website.",
-    lifetime: "Until you clear site data",
-    category: "functional",
-    identifies: false,
-  },
-  {
     name: "db-ds-theme, dashboard-view, deals-view, dashboard-activity, dashboard-activity-seen, dealbeam-tour-completed",
     kind: "localStorage",
     surface: "App (signed-in)",

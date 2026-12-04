@@ -1,25 +1,23 @@
 import Link from "next/link"
 import { APP_NAME } from "@/lib/constants"
-import ScrollReveal from "./ScrollReveal"
 
 const COLS: { title: string; links: { label: string; href: string }[] }[] = [
   {
     title: "Product",
     links: [
-      { label: "Product tour", href: "/#product" },
-      { label: "How it works", href: "/#how" },
-      { label: "Templates", href: "/#templates" },
+      { label: "How it reads", href: "/#your-copy" },
       { label: "Features", href: "/features" },
+      { label: "Templates", href: "/examples" },
+      { label: "Use cases", href: "/use-cases" },
       { label: "Pricing", href: "/pricing" },
     ],
   },
   {
-    title: "Learn",
+    title: "Straight answers",
     links: [
-      { label: "Use cases", href: "/use-cases" },
-      { label: "Examples", href: "/examples" },
-      { label: "Philosophy", href: "/#philosophy" },
-      { label: "Questions", href: "/#faq" },
+      { label: "How a read is scored", href: "/#score" },
+      { label: "What isn't built yet", href: "/#not-built" },
+      { label: "Questions", href: "/#questions" },
     ],
   },
   {
@@ -45,32 +43,24 @@ const COLS: { title: string; links: { label: string; href: string }[] }[] = [
 export default function Footer() {
   return (
     <footer className="mk-footer">
-      <div className="mk-container" aria-hidden="true" style={{ paddingTop: 40 }}>
-        <ScrollReveal distance={40} duration={900}>
-          <div className="mk-footer-word">{APP_NAME}</div>
-        </ScrollReveal>
-      </div>
       <div className="mk-container">
         <div className="mk-footer-cols">
           <div className="mk-footer-col brand">
-            <span className="mk-brand" style={{ marginBottom: 14 }}>
-              <span className="mk-brand-mark" aria-hidden>{APP_NAME.charAt(0)}</span>
-              <span className="mk-brand-name">{APP_NAME}</span>
-            </span>
-            <p className="mk-small" style={{ maxWidth: 300 }}>
-              Deal pages for sellers who say less. One link, your brand, no buyer login — and every read, as it happens.
+            <Link href="/" className="mk-brand">{APP_NAME}</Link>
+            <p className="mk-small" style={{ maxWidth: 300, marginTop: 6 }}>
+              Deal pages in two copies. One goes to the buyer, one stays with you.
             </p>
           </div>
           {COLS.map((col) => (
             <nav key={col.title} className="mk-footer-col" aria-label={col.title}>
-              <h4 className="mk-h4" style={{ fontSize: 13 }}>{col.title}</h4>
+              <h2>{col.title}</h2>
               {col.links.map((l) => <Link key={l.label} href={l.href}>{l.label}</Link>)}
             </nav>
           ))}
         </div>
         <div className="mk-footer-base">
-          <span className="mk-small">&copy; {new Date().getFullYear()} {APP_NAME}. Waste no more time arguing what a good deal should be.</span>
-          <span className="mk-eyebrow">Made with less</span>
+          <span className="mk-small">&copy; {new Date().getFullYear()} {APP_NAME}</span>
+          <span className="mk-small">Screenshots on this site are the product, with a demo workspace.</span>
         </div>
       </div>
     </footer>

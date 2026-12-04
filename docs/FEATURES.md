@@ -661,21 +661,38 @@ API under [`/api/admin/`](../src/app/api/admin/). Helpers:
 ## 18. Marketing Site
 
 Public, statically-rendered marketing pages under
-[`src/app/(marketing)/`](../src/app/(marketing)/). A bespoke monochrome
-(black / white / grey) visual system in
+[`src/app/(marketing)/`](../src/app/(marketing)/), styled by
 [`marketing.css`](../src/app/(marketing)/marketing.css), independent of the
-app-chrome tokens; light by default, dark opt-in (`data-mk-theme`).
+app-chrome tokens. The site is drawn as a **paper form in two copies**: white
+paper for the buyer's copy, canary (`#FFF1A8`) with carbon-blue ink for the
+seller's copy, a rose sheet for what isn't built. Square corners, ruled boxes,
+no shadows or gradients; Archivo (width axis) for type, Courier Prime for
+"typed" values. Light only.
 
-- **Landing page** — hero with a CSS dashboard mock, an interactive product
-  tour (Write · Send · Read · Close; auto-advancing tabs with cross-fade,
-  WAI-ARIA tabs), method (three steps), details grid, template marquee, the
-  stoic interlude, pricing, FAQ and a closing CTA.
-- **Features** index + per-feature detail pages (six features, each with a
-  product visual from [`product-ui.tsx`](../src/components/marketing/product-ui.tsx)).
-- **Pricing** (with FAQ), **Use Cases**, and **Examples**.
-- **Motion** — route transitions via
-  [`template.tsx`](../src/app/(marketing)/template.tsx), reveal-on-scroll,
-  animated mocks; everything honours `prefers-reduced-motion`.
+- **Landing page** — a form bar and two-line headline, then the two copies as
+  stacked sheets ([`CopySheets.tsx`](../src/components/marketing/CopySheets.tsx),
+  WAI-ARIA tabs; the seller's screenshot is printed in carbon via a CSS blend).
+  Seven numbered Parts: the buyer's copy, your copy (the counting rules, the
+  score table and the intent labels printed in full, plus alerts), the deal,
+  writing it (editor / AI Write / MCP transcript), price, *Not on this form*
+  (the roadmap below) and questions. It closes with a visit receipt
+  ([`VisitReceipt.tsx`](../src/components/marketing/VisitReceipt.tsx)) that
+  scores the reader's own visit in the browser with the product's
+  `computeSessionScore` / `getIntentLabel` and `createVisibleTimeTracker`;
+  nothing is stored or sent.
+- **Features** index + seven detail pages, **Pricing** (one table, every limit
+  written out, plus per-seat math), **Use cases**, **Templates** (`/examples`)
+  and the legal pages, all with the same form-bar header
+  ([`shared.tsx`](../src/components/marketing/shared.tsx)).
+- **Screenshots are the product** (WebP in `public/marketing/`), taken from a
+  demo workspace; no drawn mock-ups.
+- **Claims are pinned to the code** —
+  [`marketing-claims.test.ts`](../src/lib/__tests__/marketing-claims.test.ts)
+  fails when the score weights, intent thresholds, per-tab minimum,
+  `PLAN_LIMITS`, MCP tool names/count or seeded template tabs drift from what
+  the site prints.
+- **Motion** — none beyond the sheet swap and hover states; honours
+  `prefers-reduced-motion`.
 - **SEO / GEO** — `metadataBase` + canonical / OpenGraph / Twitter metadata,
   a generated social card ([`opengraph-image.tsx`](../src/app/(marketing)/opengraph-image.tsx)),
   [`robots.ts`](../src/app/robots.ts), [`sitemap.ts`](../src/app/sitemap.ts),
@@ -685,8 +702,8 @@ app-chrome tokens; light by default, dark opt-in (`data-mk-theme`).
   (tested). The auth middleware allowlists the crawler files.
 
 Content is data-driven from [`src/data/marketing/`](../src/data/marketing/)
-and describes **only built features** — the roadmap items below are no longer
-claimed anywhere on the site.
+and describes **only built features** — the roadmap items below are listed on
+the site only as not built.
 
 ---
 
@@ -782,10 +799,10 @@ AI assistants can work inside a rep's workspace through a
   [`api-keys-settings`](../src/components/api-keys-settings.tsx)). The settings
   tab includes ready-to-paste snippets for Claude Code, Cursor-style JSON
   configs and Claude Desktop (via `mcp-remote`).
-- **23 tools** ([`src/lib/mcp/`](../src/lib/mcp/)): workspace orientation,
+- **24 tools** ([`src/lib/mcp/`](../src/lib/mcp/)): workspace orientation,
   recent buyer activity, pages (list/get/analytics/create/add tab/write
   markdown/update settings/share tracked links/action plan), deals
-  (list/get/create/update/comment/stakeholder/link page), contacts & companies,
+  (list/get/activity/create/update/comment/stakeholder/link page), contacts & companies,
   plus `search` / `fetch` (the pair ChatGPT's connector mode requires).
   Reads carry `readOnlyHint`; results come back as text + `structuredContent`.
 - **Markdown in, Tiptap out** —

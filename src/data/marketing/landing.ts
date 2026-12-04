@@ -1,279 +1,194 @@
 /**
- * Landing-page copy. Pure data so the sections in src/components/marketing/
+ * Landing-page copy (/). Pure data so the sections in src/components/marketing/
  * stay presentational.
  *
- * Voice: stoic — short declaratives, no superlatives, nothing we cannot show.
- * Every claim here maps to a built feature in docs/FEATURES.md.
+ * Art direction: "two copies". A deal page is a carbon form: copy 1 goes to
+ * the buyer, copy 2 (canary) stays with the seller and carries the reads.
+ *
+ * Copy rules (they are the point of this rewrite):
+ * - Every claim maps to something built and documented in docs/FEATURES.md.
+ *   The numbers in SCORE_ROWS, INTENT_ROWS and COUNTING_RULES are pinned to
+ *   src/lib/engagement-score.ts by src/lib/__tests__/marketing-claims.test.ts.
+ * - Nouns, verbs and numbers. No "seamless", "supercharge", "unlock",
+ *   "effortless", no "it's not X, it's Y", no rhetorical questions.
+ * - What is not built is said plainly (NOT_BUILT), never implied.
  */
-import type { FeatureVisual } from "./features"
 import type { FaqEntry } from "@/lib/seo"
 
-/** "01", "02", … — the chapter numbering used across the landing page. */
-export function indexLabel(i: number): string {
-  return String(i + 1).padStart(2, "0")
-}
-
 export const HERO = {
-  eyebrow: "Deal pages for people who say less",
-  /** Rendered as two lines; the second carries the italic accent. */
-  titleLine1: "One page.",
-  titleLine2: "Every deal,",
-  titleAccent: "in order.",
-  subtitle:
-    "Dealbeam turns your proposal, pricing and next steps into a single branded link your buyer opens without logging in — and shows you every read as it happens.",
-  primaryCta: { label: "Create your page", href: "/auth/signup" },
-  secondaryCta: { label: "See the product", href: "#product" },
-  note: "Free plan. No credit card. Buyers never need an account.",
+  formNo: "Form DB-1",
+  formTitle: "Deal page, in two copies",
+  formNote: "Copy 1 goes to the buyer. Copy 2 stays with you.",
+  title: ["Your buyer gets the page.", "You keep the copy."],
+  lead:
+    "Put the proposal, the pricing and the plan on one page with your brand on it. Your buyer opens a link, with no account to make. Your copy shows who read which part, for how long, and who they passed it to.",
+  cta: { label: "Make a page, free", href: "/auth/signup" },
+  terms: ["Free plan, no card", "$79 a month for the whole team, any size"],
 }
 
-/** Facts, not vanity metrics — each one is a property of the product. */
-export const LANDING_FACTS = [
-  { value: "1", label: "link replaces the deck, the PDF and the thread" },
-  { value: "0", label: "logins asked of your buyer" },
-  { value: "$0", label: "until you need a second page" },
-  { value: "3", label: "flat plans — nothing per seat" },
+/** The two sheets in the hero. Images are real screenshots of the product. */
+export const HERO_COPIES = [
+  {
+    id: "buyer",
+    label: "Copy 1",
+    who: "Buyer",
+    caption: "What Northwind opens: dealbeam.com/p/northwind-dock-scheduling",
+    src: "/marketing/buyer-desktop.webp",
+    width: 2400,
+    height: 1500,
+    alt: "A published Dealbeam page for Northwind Logistics on the seller's brand: the title, a tab bar with Overview, Pricing, Security, Timeline and Next steps, and the Pricing tab open with a line-item table.",
+  },
+  {
+    id: "seller",
+    label: "Copy 2",
+    who: "You",
+    caption: "What you see: the same page, as it was read",
+    src: "/marketing/seller-visitors.webp",
+    width: 2352,
+    height: 1900,
+    alt: "Dealbeam buyer analytics for the Northwind page: time spent per tab, five visitors with sessions, time spent, score and intent, and Maya Chen's row expanded to show per-tab reading and her three sessions.",
+  },
+] as const
+
+/** Part 1: the buyer's copy, written as a filled-in form. */
+export const BUYER_FIELDS: { label: string; value: string }[] = [
+  { label: "Account the buyer needs", value: "None. It is a link." },
+  { label: "Opens on", value: "Any browser, phones included." },
+  {
+    label: "What's on it",
+    value:
+      "Tabs, each with its own link. Pricing tables, metrics, forms, contact cards, and embeds from YouTube, Vimeo, Loom, Google Docs, Airtable and Calendly.",
+  },
+  { label: "The plan", value: "A mutual action plan with owners and dates. Either side can tick an item off." },
+  { label: "Doors, if you want them", value: "A password (Pro and Team), an email gate, or a personal link for each person." },
+  { label: "A link you retire", value: "Shows a short notice that the page is unavailable." },
+  { label: "Session recording", value: "Off unless you turn it on. Then the buyer is asked first, and form inputs are never captured." },
 ]
 
-export interface ShowcaseTab {
-  id: string
-  /** Short tab label ("Write"). */
-  label: string
-  kicker: string
-  title: string
-  titleAccent: string
-  body: string
-  bullets: string[]
-  href: string
-  visual: FeatureVisual
-  /** Accessible description of the product visual. */
-  alt: string
-}
-
-/** The interactive product showcase — one tab per stage of a deal. */
-export const SHOWCASE: ShowcaseTab[] = [
-  {
-    id: "write",
-    label: "Write",
-    kicker: "The editor",
-    title: "A page,",
-    titleAccent: "not a deck.",
-    body:
-      "Type a slash and insert what the deal needs: pricing tables, embeds, forms, contact cards, metrics. Split it into tabs. Every tab gets its own link.",
-    bullets: ["Slash-command block editor", "Tabs with deep links", "Per-page brand, fonts and cover"],
-    href: "/features/page-builder",
-    visual: "editor",
-    alt: "The Dealbeam editor with a proposal split into Overview, Pricing, Timeline and Next steps tabs, a slash-command menu open, and the design panel beside it.",
-  },
-  {
-    id: "send",
-    label: "Send",
-    kicker: "The buyer view",
-    title: "One link,",
-    titleAccent: "your brand, no login.",
-    body:
-      "Buyers open a plain URL in any browser. Add a password or an email gate when the room needs a door; hand each stakeholder a personal link when you need names.",
-    bullets: ["No buyer account, ever", "Password and email gates", "Per-recipient tracking links"],
-    href: "/features/sharing",
-    visual: "buyer",
-    alt: "A published Dealbeam deal page on the seller's brand: cover, tab bar, pricing table, an Approve button and a mutual action plan, with a share dialog beside it.",
-  },
-  {
-    id: "read",
-    label: "Read",
-    kicker: "Buyer intelligence",
-    title: "Watch the deal",
-    titleAccent: "read itself.",
-    body:
-      "Who opened, which tab held them, how far they scrolled, when they went quiet. Only visible-tab time counts. Every visit is scored into intent.",
-    bullets: ["Engagement score and intent per visitor", "Per-tab dwell and scroll depth", "Timeline, notifications, session replay"],
-    href: "/features/analytics",
-    visual: "analytics",
-    alt: "Dealbeam buyer analytics: a visitor table with engagement scores and High Intent, Warm and Cold labels, per-tab section engagement bars and an activity timeline.",
-  },
-  {
-    id: "close",
-    label: "Close",
-    kicker: "Action plans & deals",
-    title: "A plan",
-    titleAccent: "both sides can see.",
-    body:
-      "The mutual action plan lives on the page: owners, due dates, done. Behind it, a light pipeline shows what is open, what is stalled and what it is worth.",
-    bullets: ["Mutual action plan on the page", "Custom pipeline stages", "Engagement rolled up per deal"],
-    href: "/features/action-plans",
-    visual: "pipeline",
-    alt: "The Dealbeam deals board with New, Qualified, Proposal and Negotiation columns, deal cards showing value and buyer intent, and a mutual action plan checklist.",
-  },
+/** Part 2: how reads are counted. */
+export const COUNTING_RULES: { title: string; body: string }[] = [
+  { title: "Visible time only.", body: "A page left open in a background tab earns nothing." },
+  { title: "Three seconds, or it didn't happen.", body: "A tab counts as read after 3 seconds of visible time. Flicking through four tabs in two seconds scores nothing." },
+  { title: "Crawlers are dropped.", body: "Search crawlers, link-preview fetchers and HTTP libraries are filtered by user agent before anything is stored." },
+  { title: "Totals only grow.", body: "A late or out-of-order heartbeat can add time. It can never shrink a total." },
+  { title: "The browser doesn't grade itself.", body: "Every score input is recomputed on the server from stored rows. Flags the page sends about itself are ignored." },
 ]
-
-export interface Step {
-  title: string
-  body: string
-}
-
-/** How it works — three steps, in order. */
-export const STEPS: Step[] = [
-  {
-    title: "Describe the deal.",
-    body: "One line to AI Write, or the PDF you already have. It drafts the title, tabs, pricing and next steps. You cut it down to what is true.",
-  },
-  {
-    title: "Send one link.",
-    body: "Your brand, no attachment, no login. A password or an email gate when the room needs a door.",
-  },
-  {
-    title: "Act on evidence.",
-    body: "Reads, dwell time, scroll depth and intent arrive as they happen. Follow up when the buyer is on the page, not when the calendar says so.",
-  },
-]
-
-export type BentoVisual =
-  | "templates"
-  | "synced"
-  | "ai"
-  | "gates"
-  | "notify"
-  | "replay"
-  | "brand"
-  | "attention"
-
-export interface BentoItem {
-  title: string
-  body: string
-  visual: BentoVisual
-  /** Grid span hint: wide tiles take two columns on desktop. */
-  wide?: boolean
-}
 
 /**
- * The details grid — small things, done properly. Spans are tuned for the
- * 4-column desktop grid: [2,1,1] [1,2,1] [2,2] fills three rows exactly.
+ * The session score, line by line. Pinned to computeSessionScore() by
+ * marketing-claims.test.ts: if the weights change there, this table must too.
  */
-export const BENTO: BentoItem[] = [
-  {
-    title: "Templates",
-    body: "Eight built-in pages — call recap, proposal, action plan, battle card, onboarding, QBR, one-pager, ROI study. Save your own for the team.",
-    visual: "templates",
-    wide: true,
-  },
-  {
-    title: "Synced blocks",
-    body: "Write the pricing table once. Every page that uses it updates when you do.",
-    visual: "synced",
-  },
-  {
-    title: "AI Write & import",
-    body: "Describe the deal, or upload a PDF, DOCX or PPTX. A structured draft in minutes, metered by monthly credits.",
-    visual: "ai",
-  },
-  {
-    title: "Access gates",
-    body: "Password, email gate, per-recipient links. A retired link shows a courteous notice, never a 404.",
-    visual: "gates",
-  },
-  {
-    title: "View notifications",
-    body: "An email the moment a new visitor opens the page. Throttled, so it stays worth reading.",
-    visual: "notify",
-    wide: true,
-  },
-  {
-    title: "True attention time",
-    body: "Only visible-tab time counts. A page left open in a background tab earns nothing.",
-    visual: "attention",
-  },
-  {
-    title: "Session replay",
-    body: "Opt-in recording of scroll and cursor, inputs masked, stored privately. See the read with your own eyes.",
-    visual: "replay",
-    wide: true,
-  },
-  {
-    title: "Brand kit",
-    body: "Colors, logo, fonts, corners — set once, inherited by every page. Hide our badge on Pro.",
-    visual: "brand",
-    wide: true,
-  },
+export const SCORE_ROWS: { signal: string; points: string }[] = [
+  { signal: "Opened the page", points: "+10" },
+  { signal: "Read a tab (up to four, pricing excluded)", points: "+5 each" },
+  { signal: "Read the pricing tab", points: "+15" },
+  { signal: "Clicked a call to action", points: "+20" },
+  { signal: "Downloaded a file", points: "+15" },
+  { signal: "1 minute of visible time / 3 minutes", points: "+5 / +10" },
+  { signal: "Came back for another visit", points: "+10" },
+]
+export const SCORE_FOOTNOTE =
+  "A session tops out at 100. A visitor's score is their best session, plus 5 for each extra session up to 10."
+
+export const INTENT_ROWS: { label: string; rule: string }[] = [
+  { label: "High Intent", rule: "Clicked a call to action, read pricing, or scored 70 or more. Active in the last 14 days." },
+  { label: "Warm", rule: "Scored 30 or more. Active in the last 14 days." },
+  { label: "Cooling", rule: "Was High Intent or Warm, then quiet for 14 to 30 days." },
+  { label: "Cold", rule: "Scored under 30, or quiet for more than 30 days." },
 ]
 
-export interface LandingTemplate {
-  title: string
-  kind: string
-  /** Monochrome cover treatment. */
-  tone: "ink" | "dim" | "paper"
-  tabs: string[]
-}
-
-/** The eight seeded templates (prisma/seed.ts), in the order they ship. */
-export const LANDING_TEMPLATES: LandingTemplate[] = [
-  { title: "Call Recap", kind: "Post-call", tone: "ink", tabs: ["Summary", "Next steps"] },
-  { title: "Business Proposal", kind: "Proposal", tone: "paper", tabs: ["Overview", "Pricing", "Timeline"] },
-  { title: "Mutual Action Plan", kind: "Deal room", tone: "dim", tabs: ["Plan", "Owners", "Dates"] },
-  { title: "Competitor Battle Card", kind: "Deal room", tone: "paper", tabs: ["Compare", "Objections"] },
-  { title: "Customer Onboarding", kind: "Onboarding", tone: "ink", tabs: ["Welcome", "Setup", "Contacts"] },
-  { title: "Quarterly Business Review", kind: "Onboarding", tone: "dim", tabs: ["Results", "Roadmap"] },
-  { title: "Executive One-Pager", kind: "Proposal", tone: "paper", tabs: ["Summary"] },
-  { title: "ROI Case Study", kind: "Deal room", tone: "ink", tabs: ["Problem", "Result", "Numbers"] },
+/** Part 2, continued: what reaches you without opening the app. */
+export const ALERTS: { when: string; what: string }[] = [
+  { when: "A visit becomes real", what: "10 seconds of visible reading, or a click on your call to action. One alert per visit, naming the person when you know them." },
+  { when: "Someone clicks your call to action", what: "Sent the first time, even if the visit already alerted you." },
+  { when: "A personal link opens somewhere new", what: "Maya's link opened in a browser that has never seen the page. Someone forwarded it." },
+  { when: "A stranger clears the email gate", what: "A new person on their side. They show on the deal as discovered." },
+  { when: "07:00 UTC, on days with activity", what: "One digest email: who read what, who is new, who went quiet. Nothing on quiet days." },
 ]
+export const ALERT_CHANNELS = "Alerts go to email, to a Slack channel through an incoming webhook, or both. Private pages never post to the team channel."
 
-export interface LandingTenet {
-  title: string
-  body: string
+/** Part 3: the deal. */
+export const DEAL = {
+  title: "Who on their side has read it, and who hasn't.",
+  body: [
+    "Link a page to a deal and Dealbeam matches its readers against the people you listed on the deal. The committee bar says how many have engaged. People who arrived through a forwarded link or the email gate show up as discovered.",
+    "Summarize writes a short brief from the deal's own facts: stage age, who has read what, overdue plan items and the last 14 days of activity. It costs one AI credit.",
+  ],
+  limits:
+    "The pipeline is small on purpose: stages you name, owners, values, close dates and team comments. No custom fields, no automation, no CRM sync. If you already have a CRM, keep it.",
+  image: {
+    src: "/marketing/deal-committee.webp",
+    width: 2400,
+    height: 1154,
+    alt: "A Dealbeam deal page for Northwind: an AI deal brief card, the linked proposal page, the action plan at 3 of 6, and a buying committee with four stakeholders and their intent.",
+  },
 }
 
-export const LANDING_QUOTE = {
-  text: "If it is not right, do not do it; if it is not true, do not say it.",
-  source: "Marcus Aurelius — Meditations, XII.17",
-}
-
-export const LANDING_TENETS: LandingTenet[] = [
-  {
-    title: "Remove the unnecessary",
-    body: "Every slide, attachment and follow-up is a tax on the buyer's attention. A deal page holds what is needed to decide, and nothing else.",
-  },
-  {
-    title: "Control what you can",
-    body: "You cannot control when a buyer reads. You can control what they find: one current page, in order, with a clear next step.",
-  },
-  {
-    title: "Judge by evidence",
-    body: "Opinions about deal health are guesses. The page shows what was read, by whom, for how long — so you act on what happened.",
-  },
+/** Part 4: three ways to start a page. */
+export const WAYS_IN: { title: string; body: string }[] = [
+  { title: "Type", body: "A block editor with slash commands. Tabs, pricing tables, embeds, forms. Eight templates if you want a head start." },
+  { title: "Describe or upload", body: "One line to AI Write, or a PDF, DOCX or PPTX up to 10 MB. You get a draft with tabs and pricing to cut down. Drafts spend credits from a monthly pool." },
+  { title: "Ask your assistant", body: "Add Dealbeam as a connector in Claude or ChatGPT. It writes pages from Markdown and answers questions about who read them, with your permissions and nothing more." },
 ]
 
 /**
- * Landing FAQ — written as direct, self-contained answers so search engines
- * and AI assistants can quote them verbatim (FAQPage structured data).
+ * A representative connector session. Tool names are the real MCP tools
+ * (src/lib/mcp/*-tools.ts, pinned in marketing-claims.test.ts).
+ */
+export const MCP_TRANSCRIPT: ({ who: "you"; text: string } | { who: "tool"; name: string; note: string } | { who: "assistant"; text: string })[] = [
+  { who: "you", text: "Turn my Northwind call notes into a proposal page. Overview, Pricing, Next steps. Share it with Maya." },
+  { who: "tool", name: "create_page", note: "Northwind Logistics: Dock scheduling proposal" },
+  { who: "tool", name: "set_tab_content", note: "Overview, Pricing, Next steps, from Markdown" },
+  { who: "tool", name: "share_page", note: "maya.chen@northwind.co. Waits for you to confirm the new recipient" },
+  { who: "you", text: "Friday. Who has read it?" },
+  { who: "tool", name: "get_page_analytics", note: "5 visitors, 1 high intent" },
+  { who: "assistant", text: "Maya Chen came back three times, 10m 48s in total, mostly on Pricing, and clicked Book 20 minutes. Tom Becker, the CFO, read Pricing twice and downloaded the questionnaire." },
+]
+
+/** Part 6: built-in honesty. Mirrors "Roadmap / Not Yet Built" in docs/FEATURES.md. */
+export const NOT_BUILT: { item: string; detail: string }[] = [
+  { item: "CRM sync", detail: "No Salesforce or HubSpot integration." },
+  { item: "A Slack or Teams app", detail: "Slack alerts use an incoming webhook. There is no interactive Slack app and no Microsoft Teams." },
+  { item: "Webhooks and Zapier", detail: "Nothing is sent outward except email and Slack alerts." },
+  { item: "SSO and SCIM", detail: "Email and password, with optional authenticator-app MFA." },
+  { item: "Team-wide MFA", detail: "Each person turns on MFA for themselves. An owner can't require it yet." },
+  { item: "Calendar booking", detail: "Calendly and Cal.com work as embeds, not as integrations." },
+]
+
+/**
+ * Landing questions. Written as direct, self-contained answers so search
+ * engines and assistants can quote them (FAQPage structured data).
  */
 export const LANDING_FAQ: FaqEntry[] = [
   {
     question: "What is Dealbeam?",
     answer:
-      "Dealbeam is a sales-enablement tool that turns a proposal, its pricing and the next steps into one branded, trackable web page — a deal page — shared as a single link. The seller sees who opened it, which sections they read, how long they stayed and how engaged they are.",
+      "Dealbeam turns a proposal, its pricing and the next steps into one web page on the seller's brand, shared as a single link. The seller sees who opened it, which tabs they read, for how long, and whether they passed it on.",
   },
   {
     question: "Do my buyers need an account?",
     answer:
-      "No. Buyers open a normal link in any browser. The only things you can ask of them are a password or an email address, and only if you turn those gates on.",
+      "No. Buyers open a normal link in any browser. You can add a password or ask for an email address, and that is all they are ever asked for.",
   },
   {
-    question: "What can a deal page contain?",
+    question: "Is it accurate?",
     answer:
-      "Rich text, headings and tables; pricing tables and metrics; embedded video, documents and calendars (YouTube, Vimeo, Loom, Google Docs, Airtable, Calendly); lead-capture forms; contact cards; testimonials; banners; and a mutual action plan. Content is split into tabs, each with its own link.",
+      "Only visible-tab time counts, a tab needs 3 seconds of reading to count, crawlers and link-preview fetchers are filtered out, and every score is recomputed on the server. The scoring table on this page is the one the product uses.",
   },
   {
-    question: "What does Dealbeam track?",
+    question: "How much does it cost?",
     answer:
-      "Opens, visible-tab time on the page and on each tab, scroll depth per section, CTA clicks, downloads, form submissions and shares. Visitors receive an engagement score and an intent label — High Intent, Warm, Cooling or Cold — that decays when a buyer goes quiet. Session replay is available as an opt-in.",
+      "Free for one deal page with up to three tabs. Pro is $29 a month for up to three people. Team is $79 a month with no member limit. Prices are for the workspace, never per seat.",
   },
   {
-    question: "Is there a free plan?",
+    question: "Does it work with my CRM?",
     answer:
-      "Yes. Free includes one deal page with up to three tabs, full analytics, AI Write with 20 credits a month and five open deals. Pro ($29/month) and Team ($79/month) are flat prices for the whole workspace, not per seat.",
+      "Not yet. Dealbeam has a small pipeline of its own and rolls buyer engagement up per deal, but there is no Salesforce or HubSpot sync.",
   },
   {
-    question: "Does Dealbeam integrate with my CRM?",
+    question: "Can I use it from Claude or ChatGPT?",
     answer:
-      "Not yet. Dealbeam has a deliberately light pipeline of its own — stages, owners, close dates, comments — and rolls buyer engagement up per deal. There is no Salesforce or HubSpot sync today.",
+      "Yes. Dealbeam is an MCP server with OAuth, so you can add it as a connector in claude.ai or ChatGPT, or use a personal API key in Claude Code and Cursor. The assistant gets your permissions, and emailing a new recipient always waits for your confirmation.",
   },
 ]
 
@@ -281,13 +196,25 @@ export const LANDING_FAQ: FaqEntry[] = [
 export const FEATURE_LIST_FOR_SCHEMA = [
   "Block-based deal page editor with tabs and deep links",
   "Branded public link, no buyer login",
-  "Password protection and email gates",
-  "Per-recipient tracking links",
-  "Buyer intelligence: engagement score, intent, per-tab dwell, scroll depth",
-  "Activity timeline and view notifications",
-  "Opt-in session replay",
+  "Password protection, email gates and per-recipient links",
+  "Buyer analytics: visible-time dwell per tab, engagement score and intent",
+  "Forwarded-link and new-stakeholder detection",
+  "Email and Slack alerts, daily digest",
+  "Opt-in session replay with buyer consent",
   "AI Write drafting and PDF/DOCX/PPTX import",
   "Mutual action plans",
-  "Deals pipeline with custom stages",
-  "Templates, synced blocks and team brand kit",
+  "Deals pipeline with buying committee and AI deal brief",
+  "MCP server for Claude and ChatGPT",
+]
+
+/** The eight seeded templates and their real tab names (prisma/seed.ts), in the order they ship. */
+export const LANDING_TEMPLATES: { title: string; kind: string; tabs: string[]; use: string }[] = [
+  { title: "Call Recap", kind: "After a call", tabs: ["Recap"], use: "Send within the hour: what was said, what was agreed." },
+  { title: "Business Proposal", kind: "Proposal", tabs: ["Overview", "Solution", "Pricing", "Proof", "Next Steps"], use: "Scope, price and dates for more than one reader." },
+  { title: "Mutual Action Plan", kind: "Deal room", tabs: ["Action Plan"], use: "Every step to signature, with a name on each." },
+  { title: "Competitor Battle Card", kind: "Deal room", tabs: ["Why Us", "Proof", "Pricing"], use: "When they are also talking to someone else." },
+  { title: "Customer Onboarding", kind: "After the sale", tabs: ["Welcome"], use: "The first 30 days, and who to call." },
+  { title: "Quarterly Business Review", kind: "After the sale", tabs: ["Results", "Wins", "Next Quarter", "Renewal"], use: "What they got for the money, and what's next." },
+  { title: "Executive One-Pager", kind: "Proposal", tabs: ["Summary"], use: "For the person who reads one screen." },
+  { title: "ROI Case Study", kind: "Deal room", tabs: ["Challenge", "Solution", "Results"], use: "Another customer's before and after." },
 ]

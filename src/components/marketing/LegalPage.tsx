@@ -2,6 +2,7 @@ import Link from "next/link"
 import type { LegalDocument, LegalBlock } from "@/data/legal/documents"
 import { LEGAL, LEGAL_LINKS } from "@/data/legal/entity"
 import JsonLd from "./JsonLd"
+import { FormBar } from "./shared"
 import { breadcrumbJsonLd } from "@/lib/seo"
 
 function slugify(s: string) {
@@ -40,14 +41,24 @@ export default function LegalPage({ doc }: { doc: LegalDocument }) {
   return (
     <article className="mk-legal" lang={doc.lang}>
       <JsonLd data={breadcrumbJsonLd(crumbs)} />
-      <header className="mk-page-hero" style={{ textAlign: "left", paddingBottom: 32 }}>
+      <header className="mk-page-hero">
         <div className="mk-container">
-          <p className="mk-eyebrow mk-enter" style={{ ["--i" as string]: 0, margin: 0 }}>{doc.eyebrow}</p>
-          <h1 className="mk-h1 mk-enter" style={{ ["--i" as string]: 1, marginTop: 18, maxWidth: 860 }}>{doc.title}</h1>
-          <p className="mk-lead mk-enter" style={{ ["--i" as string]: 2, maxWidth: 680, marginTop: 20 }}>{doc.summary}</p>
-          <p className="mk-small mk-enter" style={{ ["--i" as string]: 3, marginTop: 16 }}>
-            {doc.effectiveLabel} {LEGAL.effectiveDate}
-          </p>
+          <FormBar
+            left={doc.eyebrow}
+            middle={
+              <nav aria-label="Breadcrumb">
+                {crumbs.map((c, i) => (
+                  <span key={c.path} style={{ display: "inline-flex", gap: 8 }}>
+                    {i > 0 && <span aria-hidden>/</span>}
+                    {i < crumbs.length - 1 ? <Link href={c.path}>{c.name}</Link> : <span aria-current="page">{c.name}</span>}
+                  </span>
+                ))}
+              </nav>
+            }
+            right={`${doc.effectiveLabel} ${LEGAL.effectiveDate}`}
+          />
+          <h1 className="mk-h1">{doc.title}</h1>
+          <p className="mk-lead">{doc.summary}</p>
         </div>
       </header>
       <div className="mk-container">

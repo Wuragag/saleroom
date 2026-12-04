@@ -1,10 +1,9 @@
 import type { Metadata } from "next"
 import { USE_CASES } from "@/data/marketing/use-cases"
-import { PageHero, CTABanner } from "@/components/marketing/shared"
-import ScrollReveal from "@/components/marketing/ScrollReveal"
+import { Closing, PageHero } from "@/components/marketing/shared"
 import { pageTitle } from "@/lib/seo"
 
-const DESCRIPTION = "How teams use Dealbeam deal pages: sales proposals, mutual action plans, customer onboarding, quarterly business reviews, partnership proposals and investor updates."
+const DESCRIPTION = "What sellers send as a Dealbeam page: proposals, mutual action plans, call recaps, security reviews, onboarding, quarterly reviews and founder-led sales. And what each one tells you back."
 
 export const metadata: Metadata = {
   title: pageTitle("Use cases"),
@@ -17,26 +16,36 @@ export default function UseCasesPage() {
   return (
     <>
       <PageHero
-        label="Use cases"
-        heading="One tool,"
-        headingAccent="every revenue moment."
-        subtitle="From first pitch to renewal, the same page keeps the buyer informed and the seller honest."
+        formNo="Use cases"
+        heading="What people send, and what comes back."
+        subtitle="The same page works from the first proposal to the renewal. What changes is the tabs, and the question your copy answers."
         crumbs={[{ name: "Home", path: "/" }, { name: "Use cases", path: "/use-cases" }]}
+        note={`${USE_CASES.length} entries`}
       />
-      <section className="mk-section-tight" style={{ paddingTop: 8 }} aria-label="Use cases">
+      <section className="mk-page-body" aria-label="Use cases">
         <div className="mk-container">
-          <div className="mk-grid-3">
+          <ol className="mk-index">
             {USE_CASES.map((uc, i) => (
-              <ScrollReveal key={uc.title} as="article" className="mk-card mk-card-hover" delay={(i % 3) * 80} distance={18} style={{ padding: "30px 30px 32px" }}>
-                <p className="mk-eyebrow" style={{ margin: "0 0 12px" }}>{uc.audience}</p>
-                <h2 className="mk-h3" style={{ fontSize: 24, marginBottom: 10 }}>{uc.title}</h2>
-                <p className="mk-body" style={{ fontSize: 14.5 }}>{uc.description}</p>
-              </ScrollReveal>
+              <li key={uc.title}>
+                <article className="mk-index-row">
+                  <span className="n">{String(i + 1).padStart(2, "0")}</span>
+                  <div>
+                    <h2 className="mk-h3">{uc.title}</h2>
+                    <p className="mk-small" style={{ marginTop: 6 }}>{uc.who}</p>
+                  </div>
+                  <div className="desc">
+                    <p>{uc.description}</p>
+                    <span className="meta">Your copy tells you: {uc.learn}</span>
+                    <span className="meta" style={{ color: "var(--ink-3)" }}>Tabs: {uc.tabs.join(" · ")}</span>
+                  </div>
+                  <span />
+                </article>
+              </li>
             ))}
-          </div>
+          </ol>
         </div>
       </section>
-      <CTABanner heading="Found yours?" headingAccent="Build it today." subtitle="Your first page is free. No credit card required." />
+      <Closing heading="Pick one and send it this week." subtitle="Your first page is free. No card required." />
     </>
   )
 }

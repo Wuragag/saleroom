@@ -1,12 +1,10 @@
 import type { Metadata } from "next"
 import { FAQ as PRICING_FAQ } from "@/data/marketing/pricing"
-import { PageHero, CTABanner } from "@/components/marketing/shared"
-import PricingSection from "@/components/marketing/PricingSection"
-import FAQ from "@/components/marketing/FAQ"
+import { Closing, PageHero, PlanTable, QuestionList } from "@/components/marketing/shared"
 import JsonLd from "@/components/marketing/JsonLd"
 import { faqJsonLd, pageTitle } from "@/lib/seo"
 
-const DESCRIPTION = "Dealbeam pricing: Free forever for one deal page, Pro at $29/month and Team at $79/month. Flat prices for the whole workspace — nothing per seat."
+const DESCRIPTION = "Dealbeam pricing: Free for one deal page, Pro at $29 a month for up to three people, Team at $79 a month with no member limit. Flat prices for the workspace, nothing per seat."
 
 export const metadata: Metadata = {
   title: pageTitle("Pricing"),
@@ -20,25 +18,24 @@ export default function PricingPage() {
     <>
       <JsonLd data={faqJsonLd(PRICING_FAQ)} />
       <PageHero
-        label="Pricing"
-        heading="Three plans."
-        headingAccent="No tiers of tiers."
-        subtitle="Start free. Pay a flat price when the second deal needs a page. Nothing is counted per seat."
+        formNo="Pricing"
+        heading="One price for the workspace."
+        subtitle="Start free with one page. Pay a flat monthly price when the second deal needs one. Nothing is counted per seat, and buyers never count."
         crumbs={[{ name: "Home", path: "/" }, { name: "Pricing", path: "/pricing" }]}
+        note="USD, monthly, cancel any time"
       />
-      <PricingSection chapter={false} />
-      <section className="mk-section-tight" aria-labelledby="pricing-faq-title">
+      <section className="mk-page-body" aria-labelledby="page-title">
         <div className="mk-container">
-          <div className="mk-detail-grid faq">
-            <div>
-              <span className="mk-eyebrow">Questions</span>
-              <h2 id="pricing-faq-title" className="mk-h2" style={{ marginTop: 16 }}>Terms, <em>plainly.</em></h2>
-            </div>
-            <FAQ entries={PRICING_FAQ} />
-          </div>
+          <PlanTable headingId="page-title" />
         </div>
       </section>
-      <CTABanner heading="Start with one page." headingAccent="Pay when you need two." subtitle="No credit card required. Upgrade or cancel from Settings at any time." />
+      <section className="mk-part" aria-labelledby="pricing-faq-title">
+        <div className="mk-container">
+          <h2 id="pricing-faq-title" className="mk-h2" style={{ marginBottom: 40 }}>Terms, written out.</h2>
+          <QuestionList entries={PRICING_FAQ} />
+        </div>
+      </section>
+      <Closing heading="Start with one page. Pay when you need two." subtitle="No card required. Upgrade or cancel from Settings." />
     </>
   )
 }
