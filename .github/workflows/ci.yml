@@ -65,9 +65,9 @@ jobs:
         run: npm ci
       - name: Generate Prisma client
         run: npx prisma generate
-      # `npm run build` runs `prisma migrate deploy` first, which needs a live
-      # DB we don't have in CI. Build Next directly against the generated client
-      # instead — migrations are validated separately at deploy time.
+      # `npm run build` skips `prisma migrate deploy` outside Vercel production
+      # (scripts/build.mjs), but build Next directly anyway so CI can never
+      # reach a database — migrations are validated separately at deploy time.
       - name: Build
         run: npx next build
         env:
