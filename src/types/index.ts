@@ -17,6 +17,8 @@ export interface TabData {
   name: string;
   order: number;
   content: string;
+  /** Seller's explicit pricing-tab choice; null/undefined = infer from name */
+  isPricing?: boolean | null;
   pageId: string;
   createdAt: string;
   updatedAt: string;
@@ -101,7 +103,12 @@ export interface SyncedBlockListItem {
 
 // ──── Buyer Analytics types ────
 
-export type IntentLabel = "High Intent" | "Warm" | "Cold";
+export type { BuyingCommittee, CommitteeMember } from "@/lib/deal-committee";
+import type { BuyingCommittee } from "@/lib/deal-committee";
+
+// Single source: the scoring module owns the label union.
+export type { IntentLabel } from "@/lib/engagement-score";
+import type { IntentLabel } from "@/lib/engagement-score";
 
 export interface SectionEngagement {
   tabId: string;
@@ -122,7 +129,10 @@ export interface BuyerSessionSummary {
 export interface BuyerVisitorRow {
   visitorId: string;
   visitorHash: string; // first 8 chars of hash
+  /** Sessions in the selected range */
   sessions: number;
+  /** All-time session count */
+  totalSessions?: number;
   firstSeenAt: string;
   lastSeenAt: string;
   totalDurationSeconds: number;
@@ -135,6 +145,13 @@ export interface BuyerVisitorRow {
   contactEmail?: string | null;
   sections: SectionEngagement[];
   sessionsList: BuyerSessionSummary[];
+}
+
+export interface BuyerAnalyticsSummary {
+  totalVisitors: number;
+  uniqueReturning: number;
+  highIntentCount: number;
+  avgScore: number;
 }
 
 export interface PageContactRow {
@@ -219,7 +236,11 @@ export type TimelineEventType =
   | "form_submitted"
   | "file_downloaded"
   | "link_shared"
-  | "map_item_completed";
+  | "map_item_completed"
+  /** A contact's personal link opened in a second browser (device / forward) */
+  | "link_forwarded"
+  /** Someone not on the contact list identified themselves at the email gate */
+  | "stakeholder_discovered";
 
 export interface TimelineEvent {
   id: string;
@@ -402,6 +423,10 @@ export interface DealDetailData {
   actionPlans: DealMapSummary[];
   comments: DealCommentData[];
   engagement: DealEngagementRollupData;
+  /** Who on the buyer side is engaged / silent / newly discovered */
+  committee: BuyingCommittee;
+  /** Last AI activity summary, if one was generated */
+  aiSummary: { text: string; generatedAt: string } | null;
   createdAt: string;
 }
 

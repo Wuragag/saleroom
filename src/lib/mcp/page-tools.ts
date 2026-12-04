@@ -23,7 +23,7 @@ import { markdownToDoc } from "@/lib/markdown-to-doc";
 import { sanitizeDoc } from "@/lib/ai-page-generation";
 import { collectDocText, findPagePlaceholders } from "@/lib/page-placeholders";
 import { parseDocJson } from "@/lib/pub-html";
-import { getIntentLabel, isPricingTabName } from "@/lib/engagement-score";
+import { getIntentLabel } from "@/lib/engagement-score";
 import { DEFAULT_CONTENT, DEFAULT_TAB_NAME } from "@/lib/constants";
 import { UNTRUSTED_NOTICE, untrustedText } from "@/lib/untrusted";
 import {
@@ -287,9 +287,6 @@ export function registerPageTools(server: McpServer, p: McpPrincipal) {
             }
           }
           const topTab = [...tabTime.entries()].sort((a, b) => b[1] - a[1])[0];
-          const pricingTabViewed = v.sessions.some((s) =>
-            s.tabViews.some((tv) => isPricingTabName(tv.tabName))
-          );
           return {
             visitorId: v.id,
             name: untrustedText(v.contact?.name),
@@ -299,7 +296,8 @@ export function registerPageTools(server: McpServer, p: McpPrincipal) {
             sessions: v.totalSessions,
             totalAttentionSeconds: total,
             engagementScore: v.engagementScore,
-            intent: getIntentLabel(v.engagementScore, v.ctaClicked, pricingTabViewed),
+            intent: getIntentLabel(v.engagementScore, v.ctaClicked, v.pricingTabViewed, v.lastSeenAt),
+            pricingTabViewed: v.pricingTabViewed,
             ctaClicked: v.ctaClicked,
             mostViewedTab: untrustedText(topTab?.[0]),
             firstSeenAt: iso(v.firstSeenAt),
@@ -362,8 +360,13 @@ export function registerPageTools(server: McpServer, p: McpPrincipal) {
         const parsed = JSON.parse(template.tabs) as Array<{
           label: string;
           content: Record<string, unknown>;
+          isPricing?: boolean;
         }>;
-        newTabs = parsed.map((t) => ({ name: t.label, content: t.content }));
+        newTabs = parsed.map((t) => ({
+          name: t.label,
+          content: t.content,
+          isPricing: typeof t.isPricing === "boolean" ? t.isPricing : null,
+        }));
         slugSeed = template.name;
         pageTitle = title || templatePageTitle(template.name);
       } else if (tabs && tabs.length) {

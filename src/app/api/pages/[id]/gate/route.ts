@@ -6,6 +6,9 @@ import { rateLimit, getClientIp } from "@/lib/rate-limit";
 import { upsertContactFromActivity } from "@/lib/contacts";
 import { withErrorHandler, safeJson } from "@/lib/api-error";
 import { GATE_PASS_TTL_MS, gatePassCookieName, pageAuthSecret, refCookieName, signGatePass } from "@/lib/page-gate";
+import { hashVisitorId, isPlausibleVisitorId } from "@/lib/visitor-hash";
+import { isInternalViewer } from "@/lib/internal-viewer";
+import { queueBuyerAlert } from "@/lib/buyer-alerts";
 
 const limiter = rateLimit({ limit: 10, window: "60s", prefix: "email-gate" });
 
@@ -30,7 +33,7 @@ export const POST = withErrorHandler(async (
     }
 
     const { id: pageId } = await params;
-    const body = await safeJson<{ email?: unknown; name?: unknown }>(req);
+    const body = await safeJson<{ email?: unknown; name?: unknown; visitorId?: unknown }>(req);
     const email =
       typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
     const name =
@@ -49,6 +52,7 @@ export const POST = withErrorHandler(async (
         published: true,
         teamId: true,
         userId: true,
+        title: true,
       },
     });
 
@@ -71,7 +75,10 @@ export const POST = withErrorHandler(async (
     const cookieOptions = {
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
-      path: "/p/",
+      // "/", not "/p/": POST /api/buyer/session checks these cookies
+      // (passesBuyerGates) before it starts tracking, and a "/p/" cookie is
+      // never sent to /api/ — every email-gated visit went untracked.
+      path: "/",
       sameSite: "lax" as const,
     };
 
@@ -80,12 +87,13 @@ export const POST = withErrorHandler(async (
       select: { id: true },
     });
 
-    let created: { refToken: string } | null = null;
+    let created: { id: string; refToken: string } | null = null;
     if (!existing) {
       try {
         created = await prisma.pageContact.create({
-          data: { pageId, email, name, refToken: nanoid(12), selfRegistered: true },
-          select: { refToken: true },
+          // Someone the seller never added: a newly discovered stakeholder.
+          data: { pageId, email, name, refToken: nanoid(12), selfRegistered: true, source: "GATE" },
+          select: { id: true, refToken: true },
         });
       } catch (err) {
         // Lost a race with a concurrent submit for the same address: treat
@@ -100,6 +108,37 @@ export const POST = withErrorHandler(async (
         ...cookieOptions,
         maxAge: 30 * 24 * 60 * 60, // 30 days
       });
+
+      // Newness is decided by the insert itself (P2002 above), so a
+      // double-submitted form can't record two discoveries. The seller's own
+      // team opening the page isn't a stakeholder.
+      if (!(await isInternalViewer(page))) {
+        await prisma.buyerSignal.create({
+          data: { pageId, type: "NEW_STAKEHOLDER", contactId: created.id },
+        });
+        queueBuyerAlert(pageId, {
+          kind: "new_stakeholder",
+          pageTitle: page.title,
+          who: name || email,
+          email,
+          analyticsUrl: `${req.nextUrl.origin}/analytics/${pageId}`,
+        });
+      }
+
+      // Attach the anonymous visitor record this browser's earlier visits
+      // created (only one with no identity yet). Only for a contact the
+      // visitor just created: typing someone else's address must not pull
+      // this browser into that person's history.
+      if (isPlausibleVisitorId(body?.visitorId)) {
+        await prisma.buyerVisitor.updateMany({
+          where: {
+            visitorHash: hashVisitorId(body.visitorId, pageId),
+            pageId,
+            contactId: null,
+          },
+          data: { contactId: created.id },
+        });
+      }
     } else {
       cookieStore.set(gatePassCookieName(pageId), signGatePass(pageId, pageAuthSecret()), {
         ...cookieOptions,

@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
-import { HIGH_INTENT_VISITOR_WHERE } from "@/lib/engagement-score";
+import { highIntentVisitorWhere } from "@/lib/engagement-score";
 import { accessiblePageWhere, getUserTeamId } from "@/lib/team-auth";
 import { AppShell } from "@/components/app-shell";
 import { AnalyticsTable } from "@/components/analytics-table";
@@ -26,12 +26,13 @@ export default async function AnalyticsPage({
   const currentPage = Math.max(1, parseInt(pageParam ?? "1", 10) || 1);
 
   const teamId = await getUserTeamId(session.user.id);
-
   const pageWhere = accessiblePageWhere(session.user.id, teamId);
 
-  // Fetch total count + paginated pages in parallel
-  const [totalPages, pages] = await Promise.all([
-    prisma.page.count({ where: pageWhere }),
+  // Global cards/chart cover *every* accessible page; only the table below is
+  // paginated. (They used to be computed from the current 50-page slice, so
+  // the totals changed when you clicked "Next".)
+  const [allAccessible, pages] = await Promise.all([
+    prisma.page.findMany({ where: pageWhere, select: { id: true } }),
     prisma.page.findMany({
       where: pageWhere,
       orderBy: { updatedAt: "desc" },
@@ -39,7 +40,8 @@ export default async function AnalyticsPage({
       take: PAGE_SIZE,
     }),
   ]);
-
+  const totalPages = allAccessible.length;
+  const allPageIds = allAccessible.map((p) => p.id);
   const pageIds = pages.map((p) => p.id);
   const totalPageCount = Math.ceil(totalPages / PAGE_SIZE);
 
@@ -61,32 +63,32 @@ export default async function AnalyticsPage({
   ] = await Promise.all([
     // Global aggregates
     prisma.pageView.aggregate({
-      where: { pageId: { in: pageIds } },
+      where: { pageId: { in: allPageIds } },
       _count: { id: true },
       _avg: { duration: true },
     }),
     prisma.pageEvent.groupBy({
       by: ["type"],
-      where: { pageId: { in: pageIds } },
+      where: { pageId: { in: allPageIds } },
       _count: { id: true },
     }),
-    prisma.formSubmission.count({ where: { pageId: { in: pageIds } } }),
+    prisma.formSubmission.count({ where: { pageId: { in: allPageIds } } }),
     // Fix #2: Use raw SQL DATE_TRUNC instead of groupBy on exact timestamp
     prisma.$queryRaw<{ day: Date; count: bigint }[]>`
       SELECT DATE_TRUNC('day', "createdAt") AS day, COUNT(*)::bigint AS count
       FROM "PageView"
-      WHERE "pageId" = ANY(${pageIds})
+      WHERE "pageId" = ANY(${allPageIds})
         AND "createdAt" >= ${sevenDaysAgo}
       GROUP BY day
       ORDER BY day ASC
     `,
     prisma.buyerVisitor.aggregate({
-      where: { pageId: { in: pageIds } },
+      where: { pageId: { in: allPageIds } },
       _count: { id: true },
     }),
     // Fix: was sequential, now parallel
     prisma.buyerVisitor.count({
-      where: { pageId: { in: pageIds }, ...HIGH_INTENT_VISITOR_WHERE },
+      where: { pageId: { in: allPageIds }, ...highIntentVisitorWhere() },
     }),
 
     // Fix #1: Batched per-page stats (4 queries total instead of 4*N)
@@ -108,7 +110,7 @@ export default async function AnalyticsPage({
     }),
     prisma.buyerVisitor.groupBy({
       by: ["pageId"],
-      where: { pageId: { in: pageIds }, ...HIGH_INTENT_VISITOR_WHERE },
+      where: { pageId: { in: pageIds }, ...highIntentVisitorWhere() },
       _count: { id: true },
     }),
   ]);
@@ -184,7 +186,7 @@ export default async function AnalyticsPage({
     { label: "Link Clicks",       value: totalLinkClicks.toLocaleString(), icon: "Link2",    accent: MUTED_ACCENT,  description: "Number of times visitors clicked links in your pages" },
     { label: "Form Submissions",  value: submissionCount.toLocaleString(), icon: "FileText", accent: MUTED_ACCENT,  description: "Total form responses submitted by visitors" },
     { label: "Unique Visitors",   value: totalBuyers.toLocaleString(),     icon: "Users",    accent: BUYER_ACCENT,  description: "Distinct visitors (per device) across all pages" },
-    { label: "High Intent",       value: highIntentCount.toLocaleString(), icon: "Target",   accent: INTENT_ACCENT, description: "Buyers who clicked a CTA, viewed pricing, or have a high engagement score" },
+    { label: "High Intent",       value: highIntentCount.toLocaleString(), icon: "Target",   accent: INTENT_ACCENT, description: "Buyers active in the last 14 days who clicked a CTA, viewed pricing, or scored 70+" },
   ];
 
   return (

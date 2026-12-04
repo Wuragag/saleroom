@@ -11,7 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { PageContainer } from "@/components/ui/page-container";
 import { PageHeader } from "@/components/ui/page-header";
 import { SectionEngagementPanel } from "@/components/section-engagement-panel";
-import { HIGH_INTENT_VISITOR_WHERE } from "@/lib/engagement-score";
+import { highIntentVisitorWhere } from "@/lib/engagement-score";
 import { formatDuration, formatRelativeTime } from "@/lib/format-utils";
 import { prisma } from "@/lib/prisma";
 import { aggregateSections, mergeWithPageTabs } from "@/lib/section-engagement";
@@ -69,22 +69,44 @@ export default async function PageAnalyticsDetail({
       _max: { createdAt: true },
     }),
     prisma.buyerVisitor.count({
-      where: { pageId, ...HIGH_INTENT_VISITOR_WHERE },
+      where: { pageId, ...highIntentVisitorWhere() },
     }),
     prisma.tab.findMany({
       where: { pageId },
       select: { id: true, name: true },
       orderBy: { order: "asc" },
     }),
-    prisma.buyerSession.findMany({
-      where: { pageId },
-      select: {
-        tabViews: {
-          select: { tabId: true, tabName: true, duration: true, viewCount: true },
-        },
-      },
-      take: 1000,
-    }),
+    // Totals across *all* sessions, computed in the database (this used to
+    // fold an arbitrary, unordered 1000-session subset with no scroll data).
+    prisma.$queryRaw<
+      { tabId: string; tabName: string; duration: bigint; viewCount: bigint; maxScroll: number | null }[]
+    >`
+      WITH tv AS (
+        SELECT t."tabId",
+               MAX(t."tabName") AS "tabName",
+               SUM(t."duration")::bigint AS "duration",
+               SUM(t."viewCount")::bigint AS "viewCount"
+        FROM "BuyerTabView" t
+        JOIN "BuyerSession" s ON s."id" = t."sessionId"
+        WHERE s."pageId" = ${pageId}
+        GROUP BY t."tabId"
+      ),
+      -- One pass over the page's scroll events. tabId is pulled with a regex
+      -- (metadata is JSON.stringify output) instead of a ::jsonb cast, so a
+      -- malformed legacy row can never fail the whole page.
+      scroll AS (
+        SELECT substring(e."metadata" FROM '"tabId":"([^"]+)"') AS "tabId",
+               MAX(substring(e."type" FROM 8)::int) AS "maxScroll"
+        FROM "BuyerEvent" e
+        JOIN "BuyerSession" s ON s."id" = e."sessionId"
+        WHERE s."pageId" = ${pageId}
+          AND e."type" IN ('SCROLL_25', 'SCROLL_50', 'SCROLL_75', 'SCROLL_100')
+        GROUP BY 1
+      )
+      SELECT tv.*, scroll."maxScroll"
+      FROM tv
+      LEFT JOIN scroll ON scroll."tabId" = tv."tabId"
+    `,
   ]);
 
   const totalViews = viewStats._count.id;
@@ -94,9 +116,17 @@ export default async function PageAnalyticsDetail({
   // Deck-order section engagement across all buyer sessions; unopened tabs
   // stay visible as explicit "Not viewed" rows.
   const sections = mergeWithPageTabs(
-    aggregateSections(
-      buyerSessions.map((s) => ({ tabViews: s.tabViews, scrollEvents: [] }))
-    ),
+    aggregateSections([
+      {
+        tabViews: buyerSessions.map((r) => ({
+          tabId: r.tabId,
+          tabName: r.tabName,
+          duration: Number(r.duration),
+          viewCount: Number(r.viewCount),
+        })),
+        scrollEvents: buyerSessions.map((r) => ({ tabId: r.tabId, depth: r.maxScroll ?? 0 })),
+      },
+    ]),
     tabs
   );
 

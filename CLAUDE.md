@@ -47,7 +47,7 @@ Env vars in use (all secrets, kept out of git): `DATABASE_URL`, `DIRECT_URL`
 `NEXTAUTH_URL`, `ANTHROPIC_API_KEY`, `STRIPE_SECRET_KEY`,
 `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRO_PRICE_ID`, `STRIPE_TEAM_PRICE_ID`,
 `BLOB_READ_WRITE_TOKEN`, `RESEND_API_KEY`, `UPSTASH_REDIS_REST_URL`,
-`UPSTASH_REDIS_REST_TOKEN`, `CRON_SECRET` (Vercel Cron → `/api/cron/retention`),
+`UPSTASH_REDIS_REST_TOKEN`, `CRON_SECRET` (Vercel Cron bearer → `/api/cron/retention`, `/api/cron/digest`),
 `MFA_ENCRYPTION_KEY` (optional, 32 bytes hex/base64; TOTP seeds are sealed with
 it, else with a key derived from `AUTH_SECRET`). When rotating, keep the old
 value in `MFA_ENCRYPTION_KEY_PREVIOUS` / `AUTH_SECRET_PREVIOUS` (seeds are

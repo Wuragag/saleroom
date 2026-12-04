@@ -1,189 +1,215 @@
 /**
- * GET /api/buyer/analytics/[pageId]?range=7d|30d|all
+ * GET /api/buyer/analytics/[pageId]?range=7d|30d|all&limit=50&cursor=<lastSeenAt|id>
  *
- * Returns buyer analytics for a page. Requires authenticated session and page ownership/team access.
+ * Buyer analytics for a page. Access follows the central page ACL.
+ *
+ * Range semantics: a visitor is listed when they were active in the range,
+ * and every per-visitor number (sessions, time, sections, replays) is
+ * computed from that visitor's sessions *in the range*. Score and intent are
+ * properties of the visitor (the stored `engagementScore`, the same value the
+ * overview, deals, contacts and MCP read), so every screen agrees.
  */
 
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
-import { getIntentLabel, aggregateVisitorScore, isPricingTabName } from "@/lib/engagement-score";
+import type { Prisma } from "@/generated/prisma";
+import { getIntentLabel, highIntentVisitorWhere } from "@/lib/engagement-score";
 import { aggregateSections, type SectionScrollInput } from "@/lib/section-engagement";
-import { checkPageAccess } from "@/lib/team-auth";
+import { checkPageAccessFor } from "@/lib/team-auth";
 import { withErrorHandler } from "@/lib/api-error";
 
+/** Sessions listed per visitor row (totals are computed over all of them). */
+const SESSIONS_PER_ROW = 20;
+
 function getRangeDate(range: string): Date | null {
-  const now = new Date();
-  if (range === "7d") return new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-  if (range === "30d") return new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+  const now = Date.now();
+  if (range === "7d") return new Date(now - 7 * 24 * 60 * 60 * 1000);
+  if (range === "30d") return new Date(now - 30 * 24 * 60 * 60 * 1000);
   return null; // "all"
+}
+
+function parseCursor(raw: string | null): { at: Date; id: string } | null {
+  if (!raw) return null;
+  const i = raw.lastIndexOf("|");
+  if (i <= 0) return null;
+  const at = new Date(raw.slice(0, i));
+  const id = raw.slice(i + 1);
+  return Number.isNaN(at.getTime()) || !id ? null : { at, id };
 }
 
 export const GET = withErrorHandler(async (
   req: NextRequest,
   { params }: { params: Promise<{ pageId: string }> }
 ) => {
-    const session = await auth();
-    if (!session?.user?.id) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+  const session = await auth();
+  if (!session?.user?.id) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
 
-    const { pageId } = await params;
-    const range = req.nextUrl.searchParams.get("range") ?? "30d";
-    const sinceDate = getRangeDate(range);
+  const { pageId } = await params;
+  const access = await checkPageAccessFor(session.user.id, pageId, "view");
+  if (!access.authorized) {
+    const status = access.reason === "Page not found" ? 404 : 403;
+    return NextResponse.json({ error: access.reason }, { status });
+  }
 
-    // Pagination
-    const pageParam = Math.max(1, parseInt(req.nextUrl.searchParams.get("page") ?? "1", 10) || 1);
-    const limit = Math.min(200, Math.max(1, parseInt(req.nextUrl.searchParams.get("limit") ?? "50", 10) || 50));
+  const range = req.nextUrl.searchParams.get("range") ?? "30d";
+  const sinceDate = getRangeDate(range);
 
-    // Same rules as every other page surface: PRIVATE = creator (while still a
-    // member of the page's team), TEAM = members. Never re-implemented inline.
-    const access = await checkPageAccess(pageId, "view");
-    if (!access.authorized) {
-      const status = access.reason === "Page not found" ? 404 : 403;
-      return NextResponse.json({ error: access.reason }, { status });
-    }
+  const now = new Date();
+  const limit = Math.min(200, Math.max(1, parseInt(req.nextUrl.searchParams.get("limit") ?? "50", 10) || 50));
+  // Keyset pagination on (lastSeenAt, id): a live heartbeat moves a visitor
+  // to the top between requests, which made offset pages repeat one visitor
+  // and skip another. "cursor" = the last row's `${lastSeenAt}|${id}`.
+  const cursor = parseCursor(req.nextUrl.searchParams.get("cursor"));
 
-    const visitorWhere = {
-      pageId,
-      ...(sinceDate ? { lastSeenAt: { gte: sinceDate } } : {}),
-    };
+  const visitorWhere: Prisma.BuyerVisitorWhereInput = {
+    pageId,
+    ...(sinceDate ? { lastSeenAt: { gte: sinceDate } } : {}),
+  };
+  const sessionWhere = sinceDate ? { lastActiveAt: { gte: sinceDate } } : {};
+  const pageWhere: Prisma.BuyerVisitorWhereInput = cursor
+    ? {
+        AND: [
+          visitorWhere,
+          {
+            OR: [
+              { lastSeenAt: { lt: cursor.at } },
+              { lastSeenAt: cursor.at, id: { lt: cursor.id } },
+            ],
+          },
+        ],
+      }
+    : visitorWhere;
 
-    // Fetch paginated visitors + global summary stats in parallel
-    const [visitors, totalVisitorCount, globalReturning] = await Promise.all([
+  const [visitors, totalVisitorCount, returningCount, highIntentCount, scoreAgg] =
+    await Promise.all([
       prisma.buyerVisitor.findMany({
-        where: visitorWhere,
-        take: limit,
-        skip: (pageParam - 1) * limit,
+        where: pageWhere,
+        take: limit + 1,
         include: {
           contact: { select: { name: true, email: true } },
           sessions: {
-            take: 10, // limit nested sessions to most recent 10
+            where: sessionWhere,
+            take: SESSIONS_PER_ROW,
+            orderBy: { startedAt: "desc" },
             include: {
               tabViews: true,
               events: {
-                where: {
-                  type: {
-                    in: [
-                      "CTA_CLICK",
-                      "FILE_DOWNLOAD",
-                      "TAB_VIEW",
-                      "SCROLL_25",
-                      "SCROLL_50",
-                      "SCROLL_75",
-                      "SCROLL_100",
-                    ],
-                  },
-                },
+                where: { type: { startsWith: "SCROLL_" } },
                 select: { type: true, metadata: true },
               },
               _count: { select: { recordings: true } },
             },
-            orderBy: { startedAt: "desc" },
           },
         },
-        orderBy: { lastSeenAt: "desc" },
+        orderBy: [{ lastSeenAt: "desc" }, { id: "desc" }],
       }),
       prisma.buyerVisitor.count({ where: visitorWhere }),
-      // Global: return visitors (totalSessions > 1)
+      // Returning = came back during the range (a return-visit session in it),
+      // matching the per-row in-range session counts.
       prisma.buyerVisitor.count({
-        where: { ...visitorWhere, totalSessions: { gt: 1 } },
+        where: { ...visitorWhere, sessions: { some: { ...sessionWhere, isReturn: true } } },
       }),
+      // "Currently" high intent (active in the last 14 days) — the same
+      // definition every other surface counts.
+      prisma.buyerVisitor.count({ where: { ...visitorWhere, ...highIntentVisitorWhere(now) } }),
+      prisma.buyerVisitor.aggregate({ where: visitorWhere, _avg: { engagementScore: true } }),
     ]);
 
-    // Build response rows — compute visitor engagement score at read time
-    // from session scores (deferred from heartbeat writes to reduce DB ops)
-    const rows = visitors.map((v) => {
-      const totalDuration = v.sessions.reduce((sum, s) => sum + s.duration, 0);
-      const allTabViews = v.sessions.flatMap((s) => s.tabViews);
+  const hasMore = visitors.length > limit;
+  if (hasMore) visitors.length = limit;
+  const ids = visitors.map((v) => v.id);
 
-      // Find most viewed tab by accumulated duration across sessions
-      const tabDurationMap = new Map<string, { name: string; duration: number }>();
-      for (const tv of allTabViews) {
-        const existing = tabDurationMap.get(tv.tabId);
-        if (existing) {
-          existing.duration += tv.duration;
-        } else {
-          tabDurationMap.set(tv.tabId, { name: tv.tabName, duration: tv.duration });
-        }
-      }
-      const mostViewedTab =
-        [...tabDurationMap.values()].sort((a, b) => b.duration - a.duration)[0]?.name ?? "—";
+  const [totals] = ids.length
+    ? await Promise.all([
+        // Range totals over *all* in-range sessions, not only the listed ones.
+        prisma.buyerSession.groupBy({
+          by: ["visitorId"],
+          where: { visitorId: { in: ids }, ...sessionWhere },
+          _sum: { duration: true },
+          _count: { _all: true },
+        }),
+      ])
+    : [[]];
+  const totalsMap = new Map(totals.map((t) => [t.visitorId, t]));
 
-      // Check if pricing tab was ever viewed
-      const pricingTabViewed = allTabViews.some((tv) => isPricingTabName(tv.tabName));
+  const rows = visitors.map((v) => {
+    const t = totalsMap.get(v.id);
+    const totalDuration = t?._sum.duration ?? 0;
+    const allTabViews = v.sessions.flatMap((s) => s.tabViews);
 
-      // Per-section engagement: dwell + views + scroll depth per tab
-      const sections = aggregateSections(
-        v.sessions.map((s) => ({
-          tabViews: s.tabViews.map((tv) => ({
-            tabId: tv.tabId,
-            tabName: tv.tabName,
-            duration: tv.duration,
-            viewCount: tv.viewCount,
-          })),
-          scrollEvents: s.events
-            .filter((e) => e.type.startsWith("SCROLL_"))
-            .map((e): SectionScrollInput => {
-              try {
-                const meta = JSON.parse(e.metadata) as { tabId?: string | null; depth?: number };
-                return { tabId: meta.tabId ?? null, depth: Number(meta.depth) || 0 };
-              } catch {
-                return { tabId: null, depth: 0 };
-              }
-            }),
-        }))
-      );
+    const tabDurationMap = new Map<string, { name: string; duration: number }>();
+    for (const tv of allTabViews) {
+      const existing = tabDurationMap.get(tv.tabId);
+      if (existing) existing.duration += tv.duration;
+      else tabDurationMap.set(tv.tabId, { name: tv.tabName, duration: tv.duration });
+    }
+    const mostViewedTab =
+      [...tabDurationMap.values()].sort((a, b) => b.duration - a.duration)[0]?.name ?? "—";
 
-      // Compute visitor score from session scores at read time
-      const sessionScores = v.sessions.map((s) => s.engagementScore);
-      const computedScore = aggregateVisitorScore(sessionScores);
-      const intent = getIntentLabel(computedScore, v.ctaClicked, pricingTabViewed);
-
-      return {
-        visitorId: v.id,
-        visitorHash: v.visitorHash.slice(0, 8), // truncated for display
-        sessions: v.totalSessions,
-        firstSeenAt: v.firstSeenAt.toISOString(),
-        lastSeenAt: v.lastSeenAt.toISOString(),
-        totalDurationSeconds: totalDuration,
-        engagementScore: computedScore,
-        mostViewedTab,
-        ctaClicked: v.ctaClicked,
-        pricingTabViewed,
-        intent,
-        contactName: v.contact?.name ?? null,
-        contactEmail: v.contact?.email ?? null,
-        sections,
-        sessionsList: v.sessions.map((s) => ({
-          sessionId: s.id,
-          startedAt: s.startedAt.toISOString(),
-          durationSeconds: s.duration,
-          hasRecording: s._count.recordings > 0,
+    const sections = aggregateSections(
+      v.sessions.map((s) => ({
+        tabViews: s.tabViews.map((tv) => ({
+          tabId: tv.tabId,
+          tabName: tv.tabName,
+          duration: tv.duration,
+          viewCount: tv.viewCount,
         })),
-      };
-    });
+        scrollEvents: s.events.map((e): SectionScrollInput => {
+          try {
+            const meta = JSON.parse(e.metadata) as { tabId?: string | null };
+            return { tabId: meta.tabId ?? null, depth: Number(e.type.slice(7)) || 0 };
+          } catch {
+            return { tabId: null, depth: 0 };
+          }
+        }),
+      }))
+    );
 
-    // Compute summary stats from the current page of visitors
-    // (approximation scoped to loaded rows — good enough for dashboard UX)
-    const highIntentCount = rows.filter((r) => r.intent === "High Intent").length;
-    const avgScore = rows.length > 0
-      ? Math.round(rows.reduce((sum, r) => sum + r.engagementScore, 0) / rows.length)
-      : 0;
+    return {
+      visitorId: v.id,
+      visitorHash: v.visitorHash.slice(0, 8), // truncated for display
+      sessions: t?._count._all ?? 0,
+      totalSessions: v.totalSessions,
+      firstSeenAt: v.firstSeenAt.toISOString(),
+      lastSeenAt: v.lastSeenAt.toISOString(),
+      totalDurationSeconds: totalDuration,
+      engagementScore: v.engagementScore,
+      mostViewedTab,
+      ctaClicked: v.ctaClicked,
+      pricingTabViewed: v.pricingTabViewed,
+      // Intent is a property of the visitor: stored score + flags + recency,
+      // the same inputs highIntentVisitorWhere() counts in the summary.
+      intent: getIntentLabel(v.engagementScore, v.ctaClicked, v.pricingTabViewed, v.lastSeenAt, now),
+      contactName: v.contact?.name ?? null,
+      contactEmail: v.contact?.email ?? null,
+      sections,
+      sessionsList: v.sessions.map((s) => ({
+        sessionId: s.id,
+        startedAt: s.startedAt.toISOString(),
+        durationSeconds: s.duration,
+        hasRecording: s._count.recordings > 0,
+      })),
+    };
+  });
 
-    return NextResponse.json({
-      summary: {
-        totalVisitors: totalVisitorCount,
-        uniqueReturning: globalReturning,
-        highIntentCount,
-        avgScore,
-      },
-      visitors: rows,
-      pagination: {
-        page: pageParam,
-        limit,
-        total: totalVisitorCount,
-        totalPages: Math.ceil(totalVisitorCount / limit),
-      },
-    });
+  return NextResponse.json({
+    summary: {
+      totalVisitors: totalVisitorCount,
+      uniqueReturning: returningCount,
+      highIntentCount,
+      avgScore: Math.round(scoreAgg._avg.engagementScore ?? 0),
+    },
+    visitors: rows,
+    pagination: {
+      limit,
+      total: totalVisitorCount,
+      nextCursor:
+        hasMore && rows.length
+          ? `${rows[rows.length - 1].lastSeenAt}|${rows[rows.length - 1].visitorId}`
+          : null,
+    },
+  });
 });

@@ -367,8 +367,8 @@ Two layers of tracking: lightweight page analytics and rich per-buyer intelligen
 ### Buyer Intelligence
 Deep, identity-aware engagement on published pages:
 - **Visitors** (`BuyerVisitor`) — deduped by a visitor hash, with first/last seen,
-  session count, a computed **engagement score**, and a CTA-clicked flag. Linked to
-  a named `PageContact` when known.
+  session count, a computed **engagement score**, and CTA-clicked /
+  pricing-viewed flags. Linked to a named `PageContact` when known.
 - **Sessions** (`BuyerSession`) — visible-time duration, return-visit detection,
   per-session engagement score. Sessions resumed within 30 minutes are seeded
   with their accumulated duration/tab state so heartbeats never reset totals.
@@ -376,9 +376,50 @@ Deep, identity-aware engagement on published pages:
   [`buyer-write-token`](../src/lib/buyer-write-token.ts)) that heartbeats, event
   batches and replay chunks must send as `x-buyer-token`, so a known session id
   alone can't be written to. Writes stop once the page is unpublished.
-- **View notifications** — opt-in per page (`Page.notifyOnView`, toggle in the
-  share modal): the owner gets an email when a new visitor session starts
-  (throttled to 5/hour per page, sent post-response via `after()`).
+- **Buyer alerts** — one alert vocabulary for every channel
+  ([`src/lib/buyer-alerts-format.ts`](../src/lib/buyer-alerts-format.ts), pure +
+  tested; dispatch in [`src/lib/buyer-alerts.ts`](../src/lib/buyer-alerts.ts),
+  post-response via `after()`):
+  - *Engaged view* — once a visit is real (≥10s visible and ≥10s wall-clock, or
+    a CTA click), claimed once per session (`BuyerSession.notifiedAt`). Names the
+    contact when known, the visit number and the signals so far.
+  - *High intent* — a visitor's first CTA click (`BuyerVisitor.ctaAlertedAt`),
+    sent even when the session's view alert already went out.
+  - *Link forwarded* / *New stakeholder* — see buyer signals below.
+  Owner **email** when the page's view notifications are on (`Page.notifyOnView`,
+  toggle in the share modal). **Slack** (Settings → Integrations,
+  `SlackIntegration`): an incoming-webhook URL per team (team OWNER edits;
+  teamless users own theirs) with per-kind toggles (engaged visits /
+  high-intent actions / new people; a view alert that carries a first CTA click
+  also passes on the high-intent toggle), Block Kit message with an "Open
+  analytics" button, "Send test" button. **PRIVATE pages never post to the team
+  channel.** Throttles per page per hour: routine view alerts 5 emails / 30
+  Slack; key alerts (first CTA, forwarded, new stakeholder) have their own
+  budget (30 / 60) so a busy room can't swallow them. Only genuine
+  `https://hooks.slack.com/services/…` URLs are accepted (no SSRF), the URL is
+  shown masked, and all buyer text is mrkdwn-escaped (a buyer named
+  `<!channel>` can't ping a channel).
+- **Buyer signals** (`BuyerSignal`) — people the seller didn't know about:
+  - `FORWARDED` — a contact's personal (`?ref=`) link opened in a browser that
+    hasn't seen the page before while that contact already has a visitor there
+    ([`/api/buyer/session`](../src/app/api/buyer/session/route.ts)).
+  - `NEW_STAKEHOLDER` — someone new identifies at the email gate (created as a
+    `PageContact` with `source = "GATE"`; internal team viewers excluded).
+  Both appear in the activity timeline, raise an alert, and feed the daily
+  digest and the deal's buying committee.
+- **Daily digest** ([`/api/cron/digest`](../src/app/api/cron/digest/route.ts),
+  Vercel cron 07:00 UTC in [`vercel.json`](../vercel.json)) — one email per
+  seller on days their published pages had buyer activity: per-page visitors
+  with intent (hottest first), new people, forwarded links, and engaged buyers
+  who just went quiet for 14 days. Skipped entirely on empty days. Pure builder +
+  escaped renderer in [`src/lib/digest.ts`](../src/lib/digest.ts) (tested),
+  queries in [`src/lib/digest-queries.ts`](../src/lib/digest-queries.ts). Opt
+  out in Settings → Notifications (`User.digestEmails`); `User.lastDigestAt`
+  claims each send so overlapping cron runs can't double-send; a failed send
+  releases the claim. Least-recently-digested users go first, in concurrent
+  chunks under a time budget, so a run that stops short never starves the same
+  users twice. The endpoint
+  requires `Authorization: Bearer $CRON_SECRET` (503 when unset).
 - **Per-tab views** (`BuyerTabView`) — which tabs a buyer spent time on.
 - **Per-section engagement** — expand any visitor row in the buyer panel to see a
   per-tab breakdown: dwell time, share of total time, view count, and deepest
@@ -388,8 +429,19 @@ Deep, identity-aware engagement on published pages:
   ([`src/lib/section-engagement.ts`](../src/lib/section-engagement.ts)).
 - **Events** (`BuyerEvent`) — granular in-session actions.
 - **Engagement scoring & intent** — visitor activity rolls up into an engagement
-  score and an intent label (e.g. *High Intent / Warm / Cold*) via
-  [`src/lib/engagement-score.ts`](../src/lib/engagement-score.ts).
+  score and an intent label via
+  [`src/lib/engagement-score.ts`](../src/lib/engagement-score.ts):
+  *High Intent* (CTA click, pricing view or 70+), *Warm* (30+), *Cooling*
+  (was engaged, quiet 14–30 days) and *Cold* (light, or quiet 30+ days).
+  Every input is **derived server-side** from stored rows (tab dwell ≥3s
+  validated against the page's real tabs, `CTA_CLICK`/`FILE_DOWNLOAD` events,
+  visible time clamped to wall-clock) — the browser's own booleans are ignored
+  ([`src/lib/buyer-engagement.ts`](../src/lib/buyer-engagement.ts)). The
+  pricing tab is the one the seller marks with the "$" chip in the editor tab
+  bar (`Tab.isPricing`), else detected from a multilingual name pattern
+  (Pricing / Fiyatlandırma / Investment / Preise …). Every surface counts
+  "high intent" with the same `highIntentVisitorWhere()` (active in the last
+  14 days).
 - **Activity timeline** — a reverse-chronological feed of buyer activity for a page
   ([`/api/buyer/timeline/[pageId]`](../src/app/api/buyer/timeline/[pageId]/route.ts)),
   plus a per-buyer analytics panel.
@@ -450,7 +502,7 @@ reporting beyond the open-pipeline total, no external logging or integrations.
   (`canViewLinkedPage` in [`src/lib/deal-auth.ts`](../src/lib/deal-auth.ts)).
 - **Deal-level engagement rollup** — the existing buyer intelligence rolled up
   across linked rooms (no new tracking): last buyer activity + an intent label
-  reusing `getIntentLabel`/`HIGH_INTENT_VISITOR_WHERE` and the **stored**
+  reusing `getIntentLabel`/`highIntentVisitorWhere()` (with recency decay) and the **stored**
   visitor scores. Pure fold in
   [`src/lib/deal-engagement.ts`](../src/lib/deal-engagement.ts) (tested), batched
   queries in [`src/lib/deal-queries.ts`](../src/lib/deal-queries.ts). No
@@ -462,6 +514,26 @@ reporting beyond the open-pipeline total, no external logging or integrations.
 - **Deal detail** ([`/deals/[id]`](../src/app/deals/[id]/page.tsx)) — header
   fields (inline editable), linked rooms with per-room engagement, stakeholders,
   and read-only **mutual action plan** summaries from linked rooms.
+- **Buying committee** — who on the buyer side is engaged, silent, or new:
+  stakeholders matched to room contacts by email (engaged / not engaged), plus
+  engaged room contacts not on the deal ("discovered", flagged when they came in
+  through the email gate or a forwarded link), and the anonymous-visitor count.
+  Coverage bar "x of y stakeholders engaged". Non-stakeholder contacts only from
+  rooms the viewer can open. Pure fold in
+  [`src/lib/deal-committee.ts`](../src/lib/deal-committee.ts) (tested).
+- **AI deal brief** — "Summarize" on the deal page
+  ([`POST /api/deals/[id]/summary`](../src/app/api/deals/[id]/summary/route.ts),
+  1 AI credit): a plain-text brief (Where it stands / Momentum / Risks / Next
+  steps) built from deal facts — stage age, committee coverage, room engagement,
+  overdue action-plan items and the last 14 days of buyer activity
+  ([`src/lib/deal-summary.ts`](../src/lib/deal-summary.ts),
+  [`src/lib/deal-activity.ts`](../src/lib/deal-activity.ts)). Buyer text is
+  fenced as untrusted data in the prompt. One generation per deal at a time
+  (`Deal.aiSummaryStartedAt` claim), result cached on `Deal.aiSummary` with the
+  rooms it covered (`Deal.aiSummaryRoomIds`): the cached brief is shown only to
+  viewers who can open every one of those rooms. The credit is refunded when
+  the model call fails or returns nothing. The
+  same facts are exposed to assistants by the MCP tool `get_deal_activity`.
 - **Plan limits** — open-deal cap enforced atomically
   (`assertCanCreateDealTx` + `dealLockKey` in
   [`src/lib/plan-limits.ts`](../src/lib/plan-limits.ts)); FREE 5 open deals,
@@ -805,8 +877,8 @@ The following are **not implemented** in the current codebase and are not
 claimed on the marketing site. Treat them as roadmap/aspirational:
 
 - **CRM sync** (Salesforce, HubSpot) — no integration code exists.
-- **Slack / external notifications** — buyer-engagement alerts are not wired to
-  Slack or email push.
+- **Microsoft Teams / Slack app (OAuth)** — Slack alerts use an incoming
+  webhook only; no Teams channel, no interactive Slack app.
 - **Zapier / public webhooks** — no outbound webhook system.
 - **SSO & SCIM provisioning** — auth is email/password (+ optional TOTP) only today.
 - **Team-enforced MFA** — owners can't yet require two-factor authentication

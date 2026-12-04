@@ -17,7 +17,7 @@ import {
 } from "@dnd-kit/sortable";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { ExternalLink, Plus, X, Pencil, AlertCircle } from "lucide-react";
+import { ExternalLink, Plus, X, Pencil, AlertCircle, CircleDollarSign } from "lucide-react";
 import {
   Popover,
   PopoverContent,
@@ -25,12 +25,14 @@ import {
 } from "@/components/ui/popover";
 import { LinksEditor } from "./links-editor";
 import type { TabData, PageLink } from "@/types";
+import { tabIsPricing } from "@/lib/engagement-score";
 
 /**
  * The page's tab bar rendered exactly where (and how) visitors see it —
  * mirrors TabbedPageView's top/left tab bars — but wired to the editor:
  * click to switch, double-click to rename, drag to reorder, hover "×" to
- * delete, "+" to add, and a pencil popover to edit the external links.
+ * delete, hover "$" to mark the pricing tab, "+" to add, and a pencil popover
+ * to edit the external links.
  */
 
 interface EditableTabBarProps {
@@ -41,6 +43,8 @@ interface EditableTabBarProps {
   onRenameTab: (tabId: string, name: string) => void;
   onDeleteTab: (tabId: string) => void;
   onReorderTabs: (tabIds: string[]) => void;
+  /** Mark/unmark the pricing tab (drives the "viewed pricing" intent signal) */
+  onSetTabPricing?: (tabId: string, isPricing: boolean) => void;
   links: PageLink[];
   onLinksChange: (links: PageLink[]) => void;
   accentColor: string;
@@ -99,6 +103,41 @@ function RenameInput({
   );
 }
 
+/* ── Pricing-tab chip, shared by both placements ── */
+function PricingChip({
+  tab,
+  onToggle,
+  className,
+}: {
+  tab: TabData;
+  onToggle: (isPricing: boolean) => void;
+  className: string;
+}) {
+  const pricing = tabIsPricing(tab);
+  const inferred = typeof tab.isPricing !== "boolean";
+  const label = pricing
+    ? `${tab.name} is the pricing tab${inferred ? " (detected from its name)" : ""} — click to unmark`
+    : `Mark ${tab.name} as the pricing tab`;
+  return (
+    <button
+      onClick={(e) => {
+        e.stopPropagation();
+        onToggle(!pricing);
+      }}
+      aria-label={label}
+      aria-pressed={pricing}
+      title={label}
+      className={`z-20 flex h-4 w-4 items-center justify-center rounded-full border shadow-sm transition-opacity focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+        pricing
+          ? "border-transparent bg-success-subtle text-success-subtle-foreground opacity-100"
+          : "border-border bg-background text-muted-foreground opacity-0 group-hover:opacity-100 hover:text-foreground"
+      } ${className}`}
+    >
+      <CircleDollarSign className="h-2.5 w-2.5" aria-hidden="true" />
+    </button>
+  );
+}
+
 /* ── One sortable tab (top placement) ── */
 function SortableTopTab({
   tab,
@@ -109,6 +148,7 @@ function SortableTopTab({
   onSelect,
   onRename,
   onDelete,
+  onSetPricing,
 }: {
   tab: TabData;
   isActive: boolean;
@@ -118,6 +158,7 @@ function SortableTopTab({
   onSelect: () => void;
   onRename: (name: string) => void;
   onDelete: () => void;
+  onSetPricing?: (isPricing: boolean) => void;
 }) {
   const [editing, setEditing] = useState(false);
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
@@ -188,6 +229,10 @@ function SortableTopTab({
         </button>
       )}
 
+      {!readOnly && !editing && onSetPricing && (
+        <PricingChip tab={tab} onToggle={onSetPricing} className="absolute -top-0.5 -left-0.5" />
+      )}
+
       {/* Hover delete chip */}
       {!readOnly && canDelete && !editing && (
         <button
@@ -215,6 +260,7 @@ function SortableLeftTab({
   onSelect,
   onRename,
   onDelete,
+  onSetPricing,
 }: {
   tab: TabData;
   isActive: boolean;
@@ -224,6 +270,7 @@ function SortableLeftTab({
   onSelect: () => void;
   onRename: (name: string) => void;
   onDelete: () => void;
+  onSetPricing?: (isPricing: boolean) => void;
 }) {
   const [editing, setEditing] = useState(false);
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
@@ -274,8 +321,16 @@ function SortableLeftTab({
             background: isActive ? `${accentColor}18` : "transparent",
           }}
         >
-          <span className="block truncate pr-4">{tab.name}</span>
+          <span className="block truncate pr-9">{tab.name}</span>
         </button>
+      )}
+
+      {!readOnly && !editing && onSetPricing && (
+        <PricingChip
+          tab={tab}
+          onToggle={onSetPricing}
+          className="absolute top-1/2 -translate-y-1/2 right-6"
+        />
       )}
 
       {/* Hover delete chip */}
@@ -409,6 +464,7 @@ export function EditableTabBar({
   onRenameTab,
   onDeleteTab,
   onReorderTabs,
+  onSetTabPricing,
   links,
   onLinksChange,
   accentColor,
@@ -468,6 +524,9 @@ export function EditableTabBar({
                   onSelect={() => onSelectTab(tab.id)}
                   onRename={(name) => onRenameTab(tab.id, name)}
                   onDelete={() => onDeleteTab(tab.id)}
+                  onSetPricing={
+                    onSetTabPricing ? (v) => onSetTabPricing(tab.id, v) : undefined
+                  }
                 />
               ))}
             </SortableContext>
@@ -522,6 +581,9 @@ export function EditableTabBar({
                 onSelect={() => onSelectTab(tab.id)}
                 onRename={(name) => onRenameTab(tab.id, name)}
                 onDelete={() => onDeleteTab(tab.id)}
+                onSetPricing={
+                  onSetTabPricing ? (v) => onSetTabPricing(tab.id, v) : undefined
+                }
               />
             ))}
           </SortableContext>

@@ -8,16 +8,22 @@
  *  - Generate / restore a visitor UUID from localStorage
  *  - Start / resume a buyer session (POST /api/buyer/session)
  *  - Track tab views via the `sr:tab_view` custom DOM event
- *  - Track scroll depth (25 / 50 / 75 / 100%)
- *  - Track CTA clicks (buttons + links containing "cta" data-attr or containing "Book" / "Demo" / "Start" text)
- *  - Batch-flush events every 10s + on visibilitychange (hidden)
- *  - Send heartbeat PATCH every 30s + on visibilitychange (hidden)
+ *  - Track scroll depth (25 / 50 / 75 / 100%) through the active tab's panel
+ *  - Track CTA clicks (seller-authored CTA button / banner blocks, [data-cta]),
+ *    outbound link clicks and file downloads
+ *  - Flush events + send the heartbeat PATCH every 60s (plus once early, so
+ *    the "someone is reading" alert lands while they still are) and on
+ *    tab-hide/pagehide
+ *
+ * The browser only reports measurements (visible time, tab dwell, events).
+ * Score, CTA, pricing and download signals are derived server-side.
  */
 
 import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { createVisibleTimeTracker, type VisibleTimeTracker } from "@/lib/visible-time";
-import { isPricingTabName } from "@/lib/engagement-score";
+import { contentScrollPercent } from "@/lib/buyer-events";
+import { getOrCreateVisitorId } from "@/lib/visitor-id";
 
 // rrweb is a meaningful chunk (~60KB) — code-split it out of every published
 // page's bundle. It only loads for the small minority of pages that opt into
@@ -42,28 +48,15 @@ const EVENTS_API  = "/api/buyer/events";
 const WRITE_TOKEN_HEADER = "x-buyer-token";
 
 const HEARTBEAT_INTERVAL_MS = 60_000;
+/** First heartbeat, just past the server's 10s "real visit" threshold. */
+const EARLY_HEARTBEAT_MS = 15_000;
+/** Dwell after which a tab's depth is checked even without a scroll event. */
+const SCROLL_CHECK_DWELL_MS = 3_000;
+const TAB_PANEL_SELECTOR = ".pub-tab-content";
 
-const VISITOR_ID_KEY = "db_visitor_id";
-// Legacy key (pre-Dealbeam rebrand) — migrate so returning visitors keep identity.
-const LEGACY_VISITOR_ID_KEY = "sr_visitor_id";
-
-function getOrCreateVisitorId(): string {
-  if (typeof window === "undefined") return "";
-  try {
-    const stored =
-      localStorage.getItem(VISITOR_ID_KEY) ?? localStorage.getItem(LEGACY_VISITOR_ID_KEY);
-    if (stored) {
-      // Persist under the new key so the legacy one can eventually be dropped.
-      localStorage.setItem(VISITOR_ID_KEY, stored);
-      return stored;
-    }
-    const id = crypto.randomUUID();
-    localStorage.setItem(VISITOR_ID_KEY, id);
-    return id;
-  } catch {
-    return crypto.randomUUID();
-  }
-}
+/** Seller-authored calls to action (see pub-nodes.ts ctaButton / banner). */
+const CTA_SELECTOR = '[data-type="cta-button"] a, [data-type="banner"] a, [data-cta]';
+const FILE_HREF = /\.(pdf|docx?|xlsx?|pptx?|key|numbers|pages|zip|csv)(\?|#|$)/i;
 
 interface TabViewState {
   tabId: string;
@@ -113,9 +106,9 @@ export function BuyerAnalyticsTracker({ pageId, initialTabId, initialTabName, re
   // Mirrors sessionIdRef as state purely to trigger mounting SessionRecorder
   // once a session id is available (recording is opt-in, most pages never need this)
   const [recorderSessionId, setRecorderSessionId] = useState<string | null>(null);
-  // On a resumed session, start recording chunks after the existing ones so
-  // the earlier visit's replay is appended to, not overwritten.
-  const [recorderChunkStart, setRecorderChunkStart] = useState(0);
+  // The server declined to track this browser because it belongs to the
+  // page's own seller/team — tell them, so "why is my view missing?" answers itself.
+  const [internalViewer, setInternalViewer] = useState(false);
   const [recorderWriteToken, setRecorderWriteToken] = useState("");
   // Visible-time only — hidden/background time doesn't count as engagement
   const visibleTimeRef = useRef<VisibleTimeTracker | null>(null);
@@ -127,15 +120,13 @@ export function BuyerAnalyticsTracker({ pageId, initialTabId, initialTabName, re
     initialTabId ? { id: initialTabId, name: initialTabName ?? "" } : null
   );
   const pendingEvents  = useRef<PendingEvent[]>([]);
-  const ctaClickedRef  = useRef(false);
-  const pricingTabRef  = useRef(false);
   // A deep-linked tab (#anchor) dispatches sr:tab_view on mount, before the
   // session POST resolves; when that happened, init must not reset the active
   // tab back to the first one.
   const tabViewSeenRef = useRef(false);
-  const fileDownloaded = useRef(false);
   const scrollDepth    = useRef(0);
   const scrollDebounce = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const scrollCheckTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // ── helpers ──────────────────────────────────────────────────────────────
   // All helpers are stored in a stable ref so that setInterval / addEventListener
@@ -203,14 +194,43 @@ export function BuyerAnalyticsTracker({ pageId, initialTabId, initialTabName, re
         map.set(tabId, { tabId, tabName, startedAt: now, duration: 0, viewCount: 1 });
       }
 
-      if (isPricingTabName(tabName)) {
-        pricingTabRef.current = true;
-      }
-
       activeTabRef.current = { id: tabId, name: tabName };
       // Scroll depth is per-section: reset milestones so the new tab tracks its
       // own scroll independently of the previous one.
       scrollDepth.current = 0;
+      // A tab that fits on screen never fires a scroll event; check its depth
+      // once the reader has actually dwelt on it (and the panel has rendered).
+      if (scrollCheckTimer.current) clearTimeout(scrollCheckTimer.current);
+      scrollCheckTimer.current = setTimeout(() => {
+        if (!hiddenRef.current && activeTabRef.current?.id === tabId) {
+          helpersRef.current.checkScrollDepth();
+        }
+      }, SCROLL_CHECK_DWELL_MS);
+    },
+
+    /** Queue any newly-passed scroll milestones for the active tab. */
+    checkScrollDepth() {
+      const panel = document.querySelector(TAB_PANEL_SELECTOR);
+      let pct: number;
+      if (panel) {
+        const rect = panel.getBoundingClientRect();
+        pct = contentScrollPercent(rect.top, rect.height, window.innerHeight);
+      } else {
+        const el = document.documentElement;
+        pct = el.scrollHeight > 0
+          ? Math.round(((el.scrollTop + el.clientHeight) / el.scrollHeight) * 100)
+          : 0;
+      }
+      const active = activeTabRef.current;
+      for (const m of [25, 50, 75, 100] as const) {
+        if (pct >= m && scrollDepth.current < m) {
+          scrollDepth.current = m;
+          helpersRef.current.queueEvent(`SCROLL_${m}`, {
+            depth: m,
+            tabId: active?.id ?? null,
+          });
+        }
+      }
     },
 
     async flushEvents() {
@@ -237,11 +257,8 @@ export function BuyerAnalyticsTracker({ pageId, initialTabId, initialTabName, re
           keepalive: true,
           headers:   { "Content-Type": "application/json", [WRITE_TOKEN_HEADER]: writeTokenRef.current },
           body:      JSON.stringify({
-            duration:         h.currentDurationSeconds(),
+            duration: h.currentDurationSeconds(),
             tabViews,
-            ctaClicked:       ctaClickedRef.current,
-            pricingTabViewed: pricingTabRef.current,
-            fileDownloaded:   fileDownloaded.current,
           }),
         });
       } catch {/* non-critical */}
@@ -274,10 +291,13 @@ export function BuyerAnalyticsTracker({ pageId, initialTabId, initialTabName, re
         if (!res.ok || aborted) return;
         const data = await res.json();
         if (aborted) return;
+        if (data.skipped) {
+          if (data.reason === "internal") setInternalViewer(true);
+          return;
+        }
         sessionIdRef.current = data.sessionId;
         writeTokenRef.current = typeof data.writeToken === "string" ? data.writeToken : "";
         if (recordingEnabled) {
-          setRecorderChunkStart(Number(data.recordingChunkCount) || 0);
           setRecorderWriteToken(writeTokenRef.current);
           setRecorderSessionId(data.sessionId);
         }
@@ -301,7 +321,6 @@ export function BuyerAnalyticsTracker({ pageId, initialTabId, initialTabName, re
               duration:  (Number(tv.duration) || 0) * 1000,
               viewCount: Number(tv.viewCount) || 1,
             });
-            if (isPricingTabName(tv.tabName)) pricingTabRef.current = true;
           }
         }
 
@@ -338,64 +357,56 @@ export function BuyerAnalyticsTracker({ pageId, initialTabId, initialTabName, re
     function onScroll() {
       if (scrollDebounce.current) clearTimeout(scrollDebounce.current);
       scrollDebounce.current = setTimeout(() => {
-        const el  = document.documentElement;
-        const pct = Math.round(((el.scrollTop + el.clientHeight) / el.scrollHeight) * 100);
-        const milestones = [25, 50, 75, 100] as const;
-        const active = activeTabRef.current;
-        for (const m of milestones) {
-          if (pct >= m && scrollDepth.current < m) {
-            scrollDepth.current = m;
-            helpersRef.current.queueEvent(`SCROLL_${m}`, {
-              depth: m,
-              tabId: active?.id ?? null,
-              tabName: active?.name ?? null,
-            });
-          }
-        }
+        helpersRef.current.checkScrollDepth();
       }, 300);
     }
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => {
       window.removeEventListener("scroll", onScroll);
       if (scrollDebounce.current) clearTimeout(scrollDebounce.current);
+      if (scrollCheckTimer.current) clearTimeout(scrollCheckTimer.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // CTA click tracker
+  // CTA / link / download click tracker
   useEffect(() => {
-    const CTA_KEYWORDS = /\b(book|demo|start|get started|contact|buy|purchase|sign up|try)\b/i;
-
     function onDocClick(e: MouseEvent) {
-      const target = (e.target as HTMLElement).closest("a, button");
+      if (!(e.target instanceof Element)) return;
+      const target = e.target.closest("a, button");
       if (!target) return;
-      const text = target.textContent ?? "";
-      const isCta =
-        target.hasAttribute("data-cta") ||
-        CTA_KEYWORDS.test(text) ||
-        target.closest("[data-cta]") !== null;
+      // Tab navigation is tracked via sr:tab_view — a tab called "Contact" or
+      // "Start here" is not a call to action.
+      if (target.closest('[role="tab"]')) return;
 
       const h = helpersRef.current;
-      if (isCta) {
-        ctaClickedRef.current = true;
-        h.queueEvent("CTA_CLICK", { text: text.trim().slice(0, 80) });
-      } else if (target.tagName === "A") {
-        const rawHref = (target as HTMLAnchorElement).href ?? "";
-        const isFile = /\.(pdf|docx?|xlsx?|pptx?|zip|csv)(\?|$)/i.test(rawHref);
-        // Strip query/fragment — they can carry tokens, emails, and other PII
-        let href = rawHref;
-        try {
-          const u = new URL(rawHref);
-          u.search = "";
-          u.hash = "";
-          href = u.toString();
-        } catch {}
-        if (isFile) {
-          fileDownloaded.current = true;
-          h.queueEvent("FILE_DOWNLOAD", { href: href.slice(0, 200) });
-        } else {
-          h.queueEvent("LINK_CLICK", { href: href.slice(0, 200), text: text.trim().slice(0, 60) });
-        }
+      const tabId = activeTabRef.current?.id ?? null;
+      const label = (target.textContent ?? "").trim();
+      const rawHref = target instanceof HTMLAnchorElement ? target.href : "";
+
+      // A CTA is what the seller authored as one (CTA button / banner link
+      // blocks, or an explicit data-cta) — never inferred from wording, which
+      // missed every non-English or non-salesy label and flagged random
+      // buttons.
+      if (target.closest(CTA_SELECTOR)) {
+        h.queueEvent("CTA_CLICK", { label: label.slice(0, 80), href: rawHref || undefined, tabId });
+        // Send now: a CTA usually navigates away, and it's the strongest
+        // signal the seller is waiting for.
+        void h.flushEvents();
+        return;
+      }
+      if (!(target instanceof HTMLAnchorElement) || !rawHref) return;
+
+      const isFile = target.hasAttribute("download") || FILE_HREF.test(rawHref);
+      if (isFile) {
+        h.queueEvent("FILE_DOWNLOAD", {
+          href: rawHref,
+          fileName: target.getAttribute("download") || undefined,
+          tabId,
+        });
+      } else {
+        // href query/fragment is stripped server-side (PII hygiene)
+        h.queueEvent("LINK_CLICK", { href: rawHref, label: label.slice(0, 60), tabId });
       }
     }
 
@@ -411,6 +422,10 @@ export function BuyerAnalyticsTracker({ pageId, initialTabId, initialTabName, re
       helpersRef.current.flushEvents();
       helpersRef.current.sendHeartbeat();
     }, HEARTBEAT_INTERVAL_MS);
+    const earlyTimer = setTimeout(() => {
+      helpersRef.current.flushEvents();
+      helpersRef.current.sendHeartbeat();
+    }, EARLY_HEARTBEAT_MS);
 
     function onVisibilityChange() {
       const visible = document.visibilityState !== "hidden";
@@ -434,6 +449,7 @@ export function BuyerAnalyticsTracker({ pageId, initialTabId, initialTabName, re
 
     return () => {
       clearInterval(heartbeatTimer);
+      clearTimeout(earlyTimer);
       document.removeEventListener("visibilitychange", onVisibilityChange);
       window.removeEventListener("pagehide", onPageHide);
       // Final flush on unmount
@@ -442,14 +458,18 @@ export function BuyerAnalyticsTracker({ pageId, initialTabId, initialTabName, re
     };
   }, []);
 
-  if (recordingEnabled && replayAllowed && recorderSessionId) {
+  if (internalViewer) {
     return (
-      <SessionRecorder
-        sessionId={recorderSessionId}
-        writeToken={recorderWriteToken}
-        startChunkIndex={recorderChunkStart}
-      />
+      <div
+        role="status"
+        className="fixed bottom-4 left-4 z-50 rounded-full bg-foreground/90 px-3 py-1.5 text-xs font-medium text-background shadow-elevation-2"
+      >
+        You&apos;re signed in to this page&apos;s team — your visit isn&apos;t tracked.
+      </div>
     );
+  }
+  if (recordingEnabled && replayAllowed && recorderSessionId) {
+    return <SessionRecorder sessionId={recorderSessionId} writeToken={recorderWriteToken} />;
   }
   return null; // purely behavioral, no UI
 }

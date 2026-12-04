@@ -3,9 +3,9 @@ import { accessiblePageWhere } from "@/lib/team-auth";
 import { accessibleDealWhere } from "@/lib/deal-auth";
 import { contactScopeWhere, companyScopeWhere, type CrmScope } from "@/lib/contacts";
 import {
-  HIGH_INTENT_VISITOR_WHERE,
-  getIntentLabel,
-  isPricingTabName,
+  highIntentVisitorWhere,
+  strongestIntent,
+  type IntentLabel,
 } from "@/lib/engagement-score";
 import {
   rollupDealEngagement,
@@ -22,9 +22,7 @@ const iso = (d: Date | null | undefined): string | null =>
 
 interface EmailEngagement {
   lastSeenAt: Date | null;
-  topScore: number;
-  ctaClicked: boolean;
-  pricingViewed: boolean;
+  intent: IntentLabel | null;
 }
 
 /** Fold PageContact→visitor aggregates by lowercased email. */
@@ -48,33 +46,26 @@ async function loadEngagementByEmail(
           lastSeenAt: true,
           engagementScore: true,
           ctaClicked: true,
-          sessions: { select: { tabViews: { select: { tabName: true } } } },
+          pricingTabViewed: true,
         },
       },
     },
   });
 
+  const visitorsByEmail = new Map<string, (typeof pageContacts)[number]["visitors"]>();
   for (const pc of pageContacts) {
     const key = pc.email.trim().toLowerCase();
-    const entry = byEmail.get(key) ?? {
-      lastSeenAt: null,
-      topScore: 0,
-      ctaClicked: false,
-      pricingViewed: false,
-    };
-    for (const v of pc.visitors) {
-      if (!entry.lastSeenAt || v.lastSeenAt > entry.lastSeenAt) {
-        entry.lastSeenAt = v.lastSeenAt;
-      }
-      if (v.engagementScore > entry.topScore) entry.topScore = v.engagementScore;
-      if (v.ctaClicked) entry.ctaClicked = true;
-      if (
-        v.sessions.some((s) => s.tabViews.some((t) => isPricingTabName(t.tabName)))
-      ) {
-        entry.pricingViewed = true;
-      }
+    const list = visitorsByEmail.get(key);
+    if (list) list.push(...pc.visitors);
+    else visitorsByEmail.set(key, [...pc.visitors]);
+  }
+  const now = new Date();
+  for (const [key, visitors] of visitorsByEmail) {
+    let lastSeenAt: Date | null = null;
+    for (const v of visitors) {
+      if (!lastSeenAt || v.lastSeenAt > lastSeenAt) lastSeenAt = v.lastSeenAt;
     }
-    byEmail.set(key, entry);
+    byEmail.set(key, { lastSeenAt, intent: strongestIntent(visitors, now) });
   }
   return byEmail;
 }
@@ -121,9 +112,7 @@ export async function listContacts(
       company: c.company,
       dealCount: dealsByEmail.get(c.email)?.size ?? 0,
       lastSeenAt: iso(eng?.lastSeenAt ?? null),
-      intent: eng?.lastSeenAt
-        ? getIntentLabel(eng.topScore, eng.ctaClicked, eng.pricingViewed)
-        : null,
+      intent: eng?.intent ?? null,
     };
   });
 }
@@ -170,7 +159,7 @@ export async function listCompanies(
       }),
       prisma.buyerVisitor.groupBy({
         by: ["pageId"],
-        where: { pageId: { in: allPageIds }, ...HIGH_INTENT_VISITOR_WHERE },
+        where: { pageId: { in: allPageIds }, ...highIntentVisitorWhere() },
         _count: { id: true },
       }),
     ]);

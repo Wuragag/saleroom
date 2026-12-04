@@ -34,13 +34,10 @@ import { cn } from "@/lib/utils";
 import { formatDealValue } from "@/lib/deals";
 import { formatRelativeTime } from "@/lib/format-utils";
 import { DealsTabs } from "@/components/deals/deals-tabs";
-import type { CompanyRow, IntentLabel } from "@/types";
+import { INTENT_BADGE_VARIANT } from "@/lib/intent-display";
+import type { CompanyRow } from "@/types";
 
-const INTENT_VARIANT: Record<IntentLabel, "success" | "warning" | "neutral"> = {
-  "High Intent": "success",
-  Warm: "warning",
-  Cold: "neutral",
-};
+const INTENT_VARIANT = INTENT_BADGE_VARIANT;
 
 const GRID =
   "grid grid-cols-[minmax(0,1.6fr)_90px_90px_110px_170px_40px] items-center gap-3";

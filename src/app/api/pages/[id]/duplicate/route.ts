@@ -103,6 +103,7 @@ export const POST = withErrorHandler(async (
             name: tab.name,
             order: tab.order,
             content: tab.content,
+            isPricing: tab.isPricing,
             pageId: newPage.id,
           })),
         });

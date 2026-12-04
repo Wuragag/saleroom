@@ -6,34 +6,29 @@
  *   visitorId — UUID generated client-side, stored in localStorage
  *   pageId    — public page ID
  *
- * Returns: { sessionId, writeToken, visitorDbId, isReturn }
+ * Returns: { sessionId, writeToken, visitorDbId, isReturn } — or
+ * { skipped: true } for bots and for the page's own seller/team (not buyer
+ * engagement).
  *   writeToken — must accompany every write to this session
  *                (x-buyer-token header; see lib/buyer-write-token.ts)
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { after } from "next/server";
-import { createHash } from "crypto";
+import { hashVisitorId } from "@/lib/visitor-hash";
 import { prisma } from "@/lib/prisma";
 import { rateLimit, getClientIp } from "@/lib/rate-limit";
 import { withErrorHandler, safeJson } from "@/lib/api-error";
 import { isBotUserAgent } from "@/lib/bot-detect";
-import { sendViewNotificationEmail } from "@/lib/email";
+import { isInternalViewer } from "@/lib/internal-viewer";
+import { queueBuyerAlert } from "@/lib/buyer-alerts";
 import { signBuyerWriteToken } from "@/lib/buyer-write-token";
-import { pageAuthSecret, passesBuyerGates } from "@/lib/page-gate";
+import { pageAuthSecret, passesBuyerGates, refCookieName } from "@/lib/page-gate";
 
 // 30-minute inactivity window (ms)
 const SESSION_TIMEOUT_MS = 30 * 60 * 1000;
 
 // Rate limit: 20 session creations per minute per IP
 const limiter = rateLimit({ limit: 20, window: "60s", prefix: "buyer-session" });
-
-// Throttle view-notification emails: max 5 per hour per page
-const notifyLimiter = rateLimit({ limit: 5, window: "1h", prefix: "buyer-notify" });
-
-function hashVisitorId(raw: string, pageId: string): string {
-  return createHash("sha256").update(`${raw}:${pageId}`).digest("hex");
-}
 
 export const POST = withErrorHandler(async (req: NextRequest) => {
   try {
@@ -66,9 +61,9 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
         published: true,
         password: true,
         requireEmail: true,
-        notifyOnView: true,
         title: true,
-        user: { select: { email: true } },
+        userId: true,
+        teamId: true,
       },
     });
     if (!page?.published) {
@@ -78,19 +73,36 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
     // start a session: otherwise anyone with a page id could write analytics
     // (and text the seller's assistant reads) for a page they can't open.
     // The tracker only mounts behind the gates, so real visitors pass.
-    if (!(await passesBuyerGates(page, req.cookies))) {
+    // The page hands its tracker the visitor's validated ref token, which is
+    // the same bearer secret as the ref cookie — accept it in its place, so
+    // ref cookies scoped to "/p/" (never sent to /api/) still pass the email
+    // gate. buyerGateState re-checks that it belongs to this page.
+    const gateCookies = {
+      get: (name: string) =>
+        req.cookies.get(name) ??
+        (name === refCookieName(pageId) && refToken ? { value: refToken } : undefined),
+    };
+    if (!(await passesBuyerGates(page, gateCookies))) {
       return NextResponse.json({ error: "Page not found" }, { status: 404 });
+    }
+
+    // The seller (or a teammate) opening their own live link is QA, not
+    // buyer engagement. The client treats a missing sessionId as "don't track".
+    if (await isInternalViewer(page)) {
+      return NextResponse.json({ skipped: true, reason: "internal" });
     }
 
     // Resolve refToken to a contactId (if valid)
     let contactId: string | null = null;
-    if (refToken) {
+    let contactLabel = "";
+    if (typeof refToken === "string" && refToken) {
       const contact = await prisma.pageContact.findUnique({
         where: { refToken },
-        select: { id: true, pageId: true },
+        select: { id: true, pageId: true, name: true, email: true },
       });
       if (contact?.pageId === pageId) {
         contactId = contact.id;
+        contactLabel = contact.name?.trim() || contact.email;
       }
     }
 
@@ -115,13 +127,10 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
         },
       });
 
-      // If visitor exists but has no contact, link them now
-      if (contactId && !visitor.contactId) {
-        await tx.buyerVisitor.update({
-          where: { id: visitor.id },
-          data: { contactId },
-        });
-      }
+      // No retroactive identity: a visitor first seen anonymously is NOT
+      // relabelled when a personal link later turns up in their browser. That
+      // used to hand an anonymous colleague's whole history to whichever
+      // contact's link was forwarded to them.
 
       // Check for a recent session (within timeout window)
       const recentSession = await tx.buyerSession.findFirst({
@@ -143,14 +152,15 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
           where: { sessionId: recentSession.id },
           select: { tabId: true, tabName: true, duration: true, viewCount: true },
         });
-        // Resume after the highest stored chunk index, not the row count.
-        // A dropped non-retriable chunk can leave gaps; using count would then
-        // overwrite a later chunk on the next visit.
-        const recordingChunkMax = await tx.sessionRecording.aggregate({
-          where: { sessionId: recentSession.id },
+        // Current recorders give every page load its own stream and need no
+        // resume state. Browsers still running the pre-stream bundle write the
+        // legacy "" stream and must resume after its highest chunk — kept for
+        // one release so a deploy doesn't overwrite their earlier chunks.
+        const legacyMax = await tx.sessionRecording.aggregate({
+          where: { sessionId: recentSession.id, streamId: "" },
           _max: { chunkIndex: true },
         });
-        const recordingChunkCount = (recordingChunkMax._max.chunkIndex ?? -1) + 1;
+        const recordingChunkCount = (legacyMax._max.chunkIndex ?? -1) + 1;
         return { session: recentSession, visitor, isNew: false, tabViews, recordingChunkCount };
       }
 
@@ -173,33 +183,38 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
         data: { totalSessions: { increment: 1 } },
       });
 
-      return { session, visitor, isNew: true };
+      // Forward detection: a contact's personal link opened by a browser this
+      // page has never seen, while that contact already has a visitor here —
+      // a second device, or the link was forwarded to a colleague.
+      let forwarded = false;
+      if (visitor.totalSessions === 0 && visitor.contactId) {
+        const others = await tx.buyerVisitor.count({
+          where: { contactId: visitor.contactId, pageId, id: { not: visitor.id } },
+        });
+        if (others > 0) {
+          await tx.buyerSignal.create({
+            data: { pageId, type: "FORWARDED", contactId: visitor.contactId, visitorId: visitor.id },
+          });
+          forwarded = true;
+        }
+      }
+
+      return { session, visitor, isNew: true, forwarded };
     });
 
-    // Notify the page owner of a genuinely new session (opt-in, throttled,
-    // sent after the response so visitor latency is unaffected)
-    if (result.isNew && page.notifyOnView && page.user.email) {
-      const ownerEmail = page.user.email;
-      const isReturn = result.session.isReturn;
-      // Derive origin from the incoming request rather than a possibly
-      // unset/misconfigured NEXTAUTH_URL (that fallback previously meant
-      // notification emails could link to http://localhost:3000).
-      const appUrl = req.nextUrl.origin;
-      after(async () => {
-        try {
-          const { success } = await notifyLimiter.limit(pageId);
-          if (!success) return;
-          await sendViewNotificationEmail(
-            ownerEmail,
-            page.title,
-            `${appUrl}/analytics`,
-            isReturn
-          );
-        } catch (err) {
-          console.error("[buyer/session notify]", err);
-        }
+    if (result.isNew && "forwarded" in result && result.forwarded) {
+      queueBuyerAlert(pageId, {
+        kind: "forwarded",
+        pageTitle: page.title,
+        who: contactLabel || "A contact",
+        analyticsUrl: `${req.nextUrl.origin}/analytics/${pageId}`,
       });
     }
+
+    // The "someone is reading your page" alert is sent from the heartbeat
+    // once the visit is real (≥10s visible or a CTA click) — see
+    // src/lib/buyer-engagement.ts. Sending it here, at session start, fired
+    // for every bounce and link-preview tab.
 
     return NextResponse.json({
       sessionId: result.session.id,
@@ -213,7 +228,7 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
             resumed: true,
             duration: result.session.duration,
             tabViews: result.tabViews ?? [],
-            recordingChunkCount: result.recordingChunkCount ?? 0,
+            recordingChunkCount: result.recordingChunkCount ?? 0, // legacy clients only
           }),
     });
   } catch (err: unknown) {

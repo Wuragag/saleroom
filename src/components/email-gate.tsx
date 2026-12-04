@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Loader2, Mail } from "lucide-react";
 import { apiClient, ApiError } from "@/lib/api-client";
 import { PubGate, PUB_GATE_STYLES, type PubGatePageStyle } from "@/components/pub-gate";
+import { getOrCreateVisitorId } from "@/lib/visitor-id";
 
 interface EmailGateProps {
   pageId: string;
@@ -30,7 +31,13 @@ export function EmailGate({ pageId, slug, pageStyle }: EmailGateProps) {
     setError(null);
 
     try {
-      await apiClient.post(`/api/pages/${pageId}/gate`, { email: trimmed, name: name.trim() || undefined });
+      await apiClient.post(`/api/pages/${pageId}/gate`, {
+        email: trimmed,
+        name: name.trim() || undefined,
+        // Lets the server attach this browser's earlier anonymous visits to
+        // the email the buyer just gave (the one explicit identification moment).
+        visitorId: getOrCreateVisitorId() || undefined,
+      });
       // Reload the page — the server will now see the ref cookie and show content
       window.location.href = `/p/${slug}`;
     } catch (err) {

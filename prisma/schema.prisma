@@ -93,6 +93,11 @@ model User {
   companies               Company[]
   contacts                Contact[]
   apiKeys                 ApiKey[]
+  slackIntegration        SlackIntegration?
+  /// Daily "what your buyers did" digest (Settings → Notifications)
+  digestEmails            Boolean                  @default(true)
+  /// Last digest claimed for this user — makes the cron idempotent on retries
+  lastDigestAt            DateTime?
   oauthCodes              OAuthAuthorizationCode[]
   oauthTokens             OAuthToken[]
   createdAt               DateTime                 @default(now())
@@ -100,22 +105,23 @@ model User {
 }
 
 model Team {
-  id             String          @id @default(cuid())
-  name           String
-  members        TeamMember[]
-  invites        TeamInvite[]
-  pages          Page[]
-  syncedBlocks   SyncedBlock[]
-  templates      Template[]
-  deals          Deal[]
-  pipelineStages PipelineStage[]
-  companies      Company[]
-  contacts       Contact[]
-  subscription   Subscription?
-  aiCredits      TeamAiCredits?
-  brandKit       BrandKit?
-  createdAt      DateTime        @default(now())
-  updatedAt      DateTime        @updatedAt
+  id               String            @id @default(cuid())
+  name             String
+  members          TeamMember[]
+  invites          TeamInvite[]
+  pages            Page[]
+  syncedBlocks     SyncedBlock[]
+  templates        Template[]
+  deals            Deal[]
+  pipelineStages   PipelineStage[]
+  companies        Company[]
+  contacts         Contact[]
+  subscription     Subscription?
+  aiCredits        TeamAiCredits?
+  brandKit         BrandKit?
+  slackIntegration SlackIntegration?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
 }
 
 // Team brand kit — the brand styles every NEW page starts from (and the
@@ -228,6 +234,7 @@ model Page {
   events           PageEvent[]
   submissions      FormSubmission[]
   buyerVisitors    BuyerVisitor[]
+  buyerSignals     BuyerSignal[]
   contacts         PageContact[]
   requireEmail     Boolean           @default(false)
   mutualActionPlan MutualActionPlan?
@@ -265,6 +272,9 @@ model Tab {
   name      String   @default("Overview")
   order     Int      @default(0)
   content   String   @default("{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\"}]}")
+  // Seller's explicit "this is the pricing tab" choice; null = infer from the
+  // tab name (engagement-score.ts tabIsPricing). Drives the pricing intent signal.
+  isPricing Boolean?
   pageId    String
   page      Page     @relation(fields: [pageId], references: [id], onDelete: Cascade)
   createdAt DateTime @default(now())
@@ -493,6 +503,10 @@ model PageContact {
   /// isn't a token the self-registered visitor already holds.
   selfRegistered Boolean        @default(false)
   visitors       BuyerVisitor[]
+  signals        BuyerSignal[]
+  // How the contact got here: SELLER = added/shared by the seller, GATE =
+  // the buyer typed it into the email gate (a newly discovered stakeholder).
+  source         String         @default("SELLER")
   createdAt      DateTime       @default(now())
 
   @@unique([pageId, email])
@@ -561,30 +575,39 @@ model Contact {
 }
 
 model Deal {
-  id                String            @id @default(cuid())
-  name              String
-  companyId         String?
-  company           Company?          @relation(fields: [companyId], references: [id], onDelete: SetNull)
-  value             Int? // whole currency units (USD display)
+  id                 String            @id @default(cuid())
+  name               String
+  companyId          String?
+  company            Company?          @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  value              Int? // whole currency units (USD display)
   // Restrict: column deletion moves deals to a neighbor first (app-managed).
-  stageId           String
-  stage             PipelineStage     @relation(fields: [stageId], references: [id], onDelete: Restrict)
+  stageId            String
+  stage              PipelineStage     @relation(fields: [stageId], references: [id], onDelete: Restrict)
   // When the deal entered its current stage — reset on stage change and
   // reopen, preserved when a column deletion force-moves the deal.
-  stageEnteredAt    DateTime          @default(now())
-  status            DealStatus        @default(OPEN)
-  expectedCloseDate DateTime?
-  closedAt          DateTime? // set when status becomes WON/LOST, cleared on reopen
-  ownerId           String
-  owner             User              @relation("DealOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  stageEnteredAt     DateTime          @default(now())
+  status             DealStatus        @default(OPEN)
+  expectedCloseDate  DateTime?
+  closedAt           DateTime? // set when status becomes WON/LOST, cleared on reopen
+  ownerId            String
+  owner              User              @relation("DealOwner", fields: [ownerId], references: [id], onDelete: Cascade)
   // Nullable + SetNull mirrors Page.teamId (legacy teamless users).
-  teamId            String?
-  team              Team?             @relation(fields: [teamId], references: [id], onDelete: SetNull)
-  pages             Page[]
-  stakeholders      DealStakeholder[]
-  comments          DealComment[]
-  createdAt         DateTime          @default(now())
-  updatedAt         DateTime          @updatedAt
+  teamId             String?
+  team               Team?             @relation(fields: [teamId], references: [id], onDelete: SetNull)
+  pages              Page[]
+  stakeholders       DealStakeholder[]
+  comments           DealComment[]
+  // Last AI activity summary (Deal → "Summarize"), cached so reopening the
+  // deal doesn't re-spend credits. aiSummaryStartedAt is the in-flight claim.
+  aiSummary          String?
+  aiSummaryAt        DateTime?
+  aiSummaryStartedAt DateTime?
+  // Rooms the brief was built from (the generator's viewable rooms). The
+  // cached text is shown only to viewers who can open every one of them, so
+  // a teammate never reads activity from someone else's PRIVATE room.
+  aiSummaryRoomIds   String[]          @default([])
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
 
   @@index([teamId, status])
   @@index([ownerId])
@@ -620,21 +643,27 @@ model DealStakeholder {
 // ──── Buyer Analytics ────
 
 model BuyerVisitor {
-  id              String         @id @default(cuid())
-  visitorHash     String
-  pageId          String
-  page            Page           @relation(fields: [pageId], references: [id], onDelete: Cascade)
-  contactId       String?
-  contact         PageContact?   @relation(fields: [contactId], references: [id])
-  sessions        BuyerSession[]
-  firstSeenAt     DateTime       @default(now())
-  lastSeenAt      DateTime       @default(now())
-  totalSessions   Int            @default(0)
-  engagementScore Int            @default(0)
-  ctaClicked      Boolean        @default(false)
+  id               String         @id @default(cuid())
+  visitorHash      String
+  pageId           String
+  page             Page           @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  contactId        String?
+  contact          PageContact?   @relation(fields: [contactId], references: [id])
+  sessions         BuyerSession[]
+  firstSeenAt      DateTime       @default(now())
+  lastSeenAt       DateTime       @default(now())
+  totalSessions    Int            @default(0)
+  engagementScore  Int            @default(0)
+  ctaClicked       Boolean        @default(false)
+  // Server-derived (from the page's pricing tabs), sticky like ctaClicked
+  pricingTabViewed Boolean        @default(false)
+  // First CTA alert sent for this visitor (one "high intent" ping per person)
+  ctaAlertedAt     DateTime?
+  signals          BuyerSignal[]
 
   @@unique([visitorHash, pageId])
   @@index([pageId])
+  @@index([pageId, lastSeenAt])
   @@index([contactId])
 }
 
@@ -648,6 +677,9 @@ model BuyerSession {
   duration        Int                @default(0)
   engagementScore Int                @default(0)
   isReturn        Boolean            @default(false)
+  // Set once when the owner's "someone is viewing" email was claimed for
+  // this session (atomic UPDATE … WHERE notifiedAt IS NULL)
+  notifiedAt      DateTime?
   tabViews        BuyerTabView[]
   events          BuyerEvent[]
   recordings      SessionRecording[]
@@ -661,12 +693,17 @@ model SessionRecording {
   id         String       @id @default(cuid())
   sessionId  String
   session    BuyerSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  // One stream per page load: a session resumed in a second browser tab (or
+  // after a reload) records into its own stream so chunks never collide.
+  // "" = rows recorded before streams existed (one legacy stream).
+  streamId   String       @default("")
   chunkIndex Int
   data       String // JSON-encoded rrweb events for this chunk
   eventCount Int          @default(0)
+  byteSize   Int          @default(0)
   createdAt  DateTime     @default(now())
 
-  @@unique([sessionId, chunkIndex])
+  @@unique([sessionId, streamId, chunkIndex])
   @@index([sessionId])
 }
 
@@ -722,4 +759,40 @@ model MapItem {
   updatedAt DateTime         @updatedAt
 
   @@index([mapId, order])
+}
+
+// A notable buyer-side event worth a seller alert, beyond plain activity:
+// FORWARDED — a contact's personal link opened in a second browser (new
+// device or forwarded to a colleague); NEW_STAKEHOLDER — someone not on the
+// contact list identified themselves at the email gate.
+model BuyerSignal {
+  id        String        @id @default(cuid())
+  pageId    String
+  page      Page          @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  type      String
+  contactId String?
+  contact   PageContact?  @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  visitorId String?
+  visitor   BuyerVisitor? @relation(fields: [visitorId], references: [id], onDelete: SetNull)
+  createdAt DateTime      @default(now())
+
+  @@index([pageId, createdAt])
+  @@index([contactId])
+}
+
+// Slack incoming-webhook alerts, scoped like TeamAiCredits: teamId for a team,
+// userId for a teamless user (exactly one is set). The webhook URL is a
+// bearer secret: it is never returned to the client after saving.
+model SlackIntegration {
+  id            String   @id @default(cuid())
+  teamId        String?  @unique
+  team          Team?    @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  userId        String?  @unique
+  user          User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  webhookUrl    String
+  notifyViews   Boolean  @default(true)
+  notifyIntent  Boolean  @default(true)
+  notifySignals Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 }

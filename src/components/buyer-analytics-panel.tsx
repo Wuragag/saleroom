@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useState, useEffect } from "react";
+import { Fragment, useState, useEffect, useRef } from "react";
 import {
   Users,
   Clock,
@@ -8,6 +8,7 @@ import {
   Flame,
   Sun,
   Snowflake,
+  TrendingDown,
   Check,
   Minus,
   ChevronRight,
@@ -15,10 +16,18 @@ import {
   Video,
   type LucideIcon,
 } from "lucide-react";
-import type { BuyerVisitorRow, SectionEngagement, BuyerSessionSummary } from "@/types";
+import type {
+  BuyerVisitorRow,
+  SectionEngagement,
+  BuyerSessionSummary,
+  BuyerAnalyticsSummary,
+  IntentLabel,
+} from "@/types";
 import { formatDuration } from "@/lib/format-utils";
+import { INTENT_BADGE_VARIANT, INTENT_DESCRIPTION } from "@/lib/intent-display";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { SessionReplayPlayer } from "@/components/session-replay-player";
 
@@ -29,17 +38,19 @@ interface BuyerAnalyticsPanelProps {
 type Range = "7d" | "30d" | "all";
 
 function IntentBadge({ intent }: { intent: BuyerVisitorRow["intent"] }) {
-  const config: Record<
-    string,
-    { variant: "success" | "warning" | "neutral"; Icon: LucideIcon }
-  > = {
-    "High Intent": { variant: "success", Icon: Flame },
-    "Warm":        { variant: "warning", Icon: Sun },
-    "Cold":        { variant: "neutral", Icon: Snowflake },
+  const icons: Record<IntentLabel, LucideIcon> = {
+    "High Intent": Flame,
+    Warm: Sun,
+    Cooling: TrendingDown,
+    Cold: Snowflake,
   };
-  const { variant, Icon } = config[intent] ?? config["Cold"];
+  const Icon = icons[intent] ?? Snowflake;
   return (
-    <Badge variant={variant} className="gap-1 rounded-full">
+    <Badge
+      variant={INTENT_BADGE_VARIANT[intent] ?? "neutral"}
+      className="gap-1 rounded-full"
+      title={INTENT_DESCRIPTION[intent]}
+    >
       <Icon className="h-3 w-3 shrink-0" aria-hidden="true" />
       {intent}
     </Badge>
@@ -175,23 +186,45 @@ function formatDate(iso: string): string {
 export function BuyerAnalyticsPanel({ pageId }: BuyerAnalyticsPanelProps) {
   const [range, setRange] = useState<Range>("30d");
   const [visitors, setVisitors] = useState<BuyerVisitorRow[]>([]);
+  const [summary, setSummary] = useState<BuyerAnalyticsSummary | null>(null);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [replaySessionId, setReplaySessionId] = useState<string | null>(null);
+  // Only the latest request may write state: switching range while "Load
+  // more" is in flight must not append another range's rows.
+  const requestSeq = useRef(0);
 
-  async function load(r: Range) {
-    setLoading(true);
+  async function load(r: Range, cursor: string | null = null) {
+    const seq = ++requestSeq.current;
+    const append = cursor !== null;
+    if (append) setLoadingMore(true);
+    else setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`/api/buyer/analytics/${pageId}?range=${r}`);
+      const qs = new URLSearchParams({ range: r });
+      if (cursor) qs.set("cursor", cursor);
+      const res = await fetch(`/api/buyer/analytics/${pageId}?${qs.toString()}`);
       if (!res.ok) throw new Error(await res.text());
       const data = await res.json();
-      setVisitors(data.visitors);
+      if (seq !== requestSeq.current) return;
+      setVisitors((prev) => {
+        if (!append) return data.visitors;
+        const seen = new Set(prev.map((v) => v.visitorId));
+        return [...prev, ...data.visitors.filter((v: BuyerVisitorRow) => !seen.has(v.visitorId))];
+      });
+      setSummary(data.summary ?? null);
+      setNextCursor(data.pagination?.nextCursor ?? null);
     } catch (e) {
+      if (seq !== requestSeq.current) return;
       setError(e instanceof Error ? e.message : "Failed to load");
     } finally {
-      setLoading(false);
+      if (seq === requestSeq.current) {
+        setLoading(false);
+        setLoadingMore(false);
+      }
     }
   }
 
@@ -234,6 +267,22 @@ export function BuyerAnalyticsPanel({ pageId }: BuyerAnalyticsPanelProps) {
           </button>
         </div>
       </div>
+
+      {summary && !loading && !error && summary.totalVisitors > 0 && (
+        <dl className="grid grid-cols-2 sm:grid-cols-4 divide-x divide-border border-b border-border">
+          {[
+            { label: "Visitors", value: summary.totalVisitors },
+            { label: "Returning", value: summary.uniqueReturning },
+            { label: "High intent", value: summary.highIntentCount },
+            { label: "Avg. score", value: summary.avgScore },
+          ].map((stat) => (
+            <div key={stat.label} className="px-5 py-3">
+              <dt className="text-2xs font-medium text-muted-foreground">{stat.label}</dt>
+              <dd className="text-sm font-semibold tabular-nums text-foreground">{stat.value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
 
       {/* Table */}
       {loading ? (
@@ -357,6 +406,18 @@ export function BuyerAnalyticsPanel({ pageId }: BuyerAnalyticsPanelProps) {
               })}
             </tbody>
           </table>
+          {nextCursor && (
+            <div className="px-5 py-3 border-t border-border text-center">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => load(range, nextCursor)}
+                disabled={loadingMore}
+              >
+                {loadingMore ? "Loading…" : "Load more visitors"}
+              </Button>
+            </div>
+          )}
         </div>
       )}
 
@@ -368,7 +429,7 @@ export function BuyerAnalyticsPanel({ pageId }: BuyerAnalyticsPanelProps) {
               Session replay
             </DialogTitle>
           </DialogHeader>
-          {replaySessionId && <SessionReplayPlayer sessionId={replaySessionId} />}
+          {replaySessionId && <SessionReplayPlayer key={replaySessionId} sessionId={replaySessionId} />}
         </DialogContent>
       </Dialog>
     </div>

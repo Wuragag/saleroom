@@ -9,6 +9,8 @@ import {
   Download,
   Share2,
   CheckSquare,
+  Forward,
+  UserRoundPlus,
 } from "lucide-react";
 import type { TimelineEvent } from "@/types";
 import { TIMELINE_EVENT_CONFIG, getVisitorColor } from "@/lib/timeline-utils";
@@ -24,6 +26,8 @@ const ICON_MAP: Record<string, LucideIcon> = {
   Download,
   Share2,
   CheckSquare,
+  Forward,
+  UserRoundPlus,
 };
 
 function getDescription(event: TimelineEvent): string {
@@ -57,6 +61,10 @@ function getDescription(event: TimelineEvent): string {
       return event.detail.title
         ? `Completed MAP item: "${event.detail.title}"`
         : "Completed a MAP item";
+    case "link_forwarded":
+      return `${event.detail.contact ?? "A contact"}'s link opened on another device — possibly forwarded`;
+    case "stakeholder_discovered":
+      return `New person identified at the email gate${event.detail.email ? ` (${event.detail.email})` : ""}`;
     default:
       return cfg.label;
   }

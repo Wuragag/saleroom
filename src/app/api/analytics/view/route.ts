@@ -5,6 +5,7 @@ import { withErrorHandler, safeJson } from "@/lib/api-error";
 import { signWriteToken } from "@/lib/buyer-write-token";
 import { pageAuthSecret } from "@/lib/page-gate";
 import { isBotUserAgent } from "@/lib/bot-detect";
+import { isInternalViewer } from "@/lib/internal-viewer";
 
 const limiter = rateLimit({ limit: 20, window: "60s", prefix: "analytics-view" });
 
@@ -33,10 +34,14 @@ export const POST = withErrorHandler(async (req: Request) => {
   // Only published pages accumulate analytics
   const page = await prisma.page.findUnique({
     where: { id: pageId },
-    select: { published: true },
+    select: { published: true, userId: true, teamId: true },
   });
   if (!page?.published) {
     return NextResponse.json({ error: "Page not found" }, { status: 404 });
+  }
+  // The seller/team viewing their own live page is not a view.
+  if (await isInternalViewer(page)) {
+    return NextResponse.json({ skipped: true, reason: "internal" });
   }
 
   const view = await prisma.pageView.create({ data: { pageId } });

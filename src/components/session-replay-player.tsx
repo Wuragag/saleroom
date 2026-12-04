@@ -11,6 +11,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Loader2, RefreshCw, Video, WifiOff } from "lucide-react";
+import { Button } from "@/components/ui/button";
 // Static import so Next.js's CSS pipeline bundles it — this component only
 // ever loads inside the (dashboard-only) buyer analytics panel.
 import "rrweb-player/dist/style.css";
@@ -26,6 +27,9 @@ export function SessionReplayPlayer({ sessionId }: Props) {
   const playerRef = useRef<{ $destroy?: () => void } | null>(null);
   const [state, setState] = useState<LoadState>("loading");
   const [retryKey, setRetryKey] = useState(0);
+  // A session open in two tabs at once yields several playable groups.
+  const [group, setGroup] = useState(0);
+  const [groups, setGroups] = useState<Array<{ startedAt: string; eventCount: number }>>([]);
 
   useEffect(() => {
     let cancelled = false;
@@ -37,7 +41,7 @@ export function SessionReplayPlayer({ sessionId }: Props) {
 
     async function load() {
       try {
-        const res = await fetch(`/api/buyer/session/${sessionId}/recording`, {
+        const res = await fetch(`/api/buyer/session/${sessionId}/recording?group=${group}`, {
           cache: "no-store",
           signal: controller.signal,
         });
@@ -46,6 +50,10 @@ export function SessionReplayPlayer({ sessionId }: Props) {
         const events = Array.isArray(data.events) ? data.events : [];
 
         if (cancelled) return;
+        setGroups(Array.isArray(data.groups) ? data.groups : []);
+        // Groups are re-planned on every request; follow the server if it
+        // clamped an index that no longer exists.
+        if (typeof data.group === "number" && data.group !== group) setGroup(data.group);
         if (events.length < 2) {
           setState("empty");
           return;
@@ -82,7 +90,7 @@ export function SessionReplayPlayer({ sessionId }: Props) {
       playerRef.current?.$destroy?.();
       playerRef.current = null;
     };
-  }, [sessionId, retryKey]);
+  }, [sessionId, retryKey, group]);
 
   useEffect(() => {
     if (state !== "offline") return;
@@ -98,6 +106,25 @@ export function SessionReplayPlayer({ sessionId }: Props) {
   }
 
   return (
+    <div className="flex flex-col gap-3">
+      {groups.length > 1 && (
+        <div role="tablist" aria-label="Browser tabs" className="flex items-center gap-1.5 text-xs">
+          <span className="text-muted-foreground mr-1">Opened in {groups.length} tabs at once:</span>
+          {groups.map((g, i) => (
+            <Button
+              key={g.startedAt + i}
+              type="button"
+              role="tab"
+              aria-selected={group === i}
+              size="sm"
+              variant={group === i ? "default" : "outline"}
+              onClick={() => setGroup(i)}
+            >
+              Tab {i + 1}
+            </Button>
+          ))}
+        </div>
+      )}
     <div className="relative min-h-[400px]">
       {/* Always mounted so containerRef exists when the player attaches. */}
       <div ref={containerRef} className="rrweb-replay-container flex justify-center" />
@@ -153,6 +180,7 @@ export function SessionReplayPlayer({ sessionId }: Props) {
           )}
         </div>
       )}
+    </div>
     </div>
   );
 }

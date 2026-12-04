@@ -1,5 +1,6 @@
 import { Resend } from "resend";
 import { APP_NAME, EMAIL_FROM } from "./constants";
+import { alertDetails, alertHeadline, type BuyerAlert } from "./buyer-alerts-format";
 
 const FROM = EMAIL_FROM;
 const APP_URL = process.env.NEXTAUTH_URL ?? "http://localhost:3000";
@@ -272,25 +273,42 @@ export async function sendTeamInviteEmail(
   );
 }
 
-export async function sendViewNotificationEmail(
-  email: string,
-  pageTitle: string,
-  analyticsUrl: string,
-  isReturn: boolean
-): Promise<void> {
-  const visitorLabel = isReturn ? "A returning visitor" : "A new visitor";
+/** Same as escapeHtml — kept for the digest and alert callers. */
+export const escapeEmailHtml = escapeHtml;
+
+/** Who an alert is about: contact name, else email, else "Someone" — plain text, unescaped. */
+export function viewNotificationWho(input: { visitorName: string | null; visitorEmail: string | null }): string {
+  return input.visitorName?.trim() || input.visitorEmail?.trim() || "Someone";
+}
+
+const ALERT_CTA: Record<BuyerAlert["kind"], string> = {
+  view: "See what they're reading",
+  intent: "Open analytics",
+  forwarded: "See who opened it",
+  new_stakeholder: "Open analytics",
+};
+
+/**
+ * Owner email for a buyer alert (engaged view, CTA click, forwarded link,
+ * new stakeholder). Same headline/details as the Slack message. Names and
+ * labels in it are visitor-written: every value is escaped, and the subject
+ * goes through deliver()'s header-safe path.
+ */
+export async function sendBuyerAlertEmail(email: string, alert: BuyerAlert): Promise<void> {
+  const subject = alertHeadline(alert);
+  const details = alertDetails(alert);
   await deliver(
-    "View Notification",
+    "Buyer Alert",
     email,
-    `${visitorLabel} is viewing "${pageTitle}"`,
+    subject,
     layout({
-      heading: `${visitorLabel} is on your page`,
-      body: `Someone just opened <strong>&ldquo;${escapeHtml(pageTitle)}&rdquo;</strong>.
-        Head to your analytics to see what they engage with.`,
-      cta: { url: analyticsUrl, label: "View analytics" },
-      footer: `You&#39;re receiving this because view notifications are enabled for this
-        page. Turn them off in the page&#39;s share settings.`,
+      heading: escapeHtml(subject),
+      body: details.length ? details.map((d) => escapeHtml(d)).join("<br>") : "Open your analytics to see what they engage with.",
+      cta: { url: alert.analyticsUrl, label: ALERT_CTA[alert.kind] },
+      footer: `You&#39;re receiving this because buyer alerts (&ldquo;Email me when
+        someone views this page&rdquo;) are on for this page. Turn them off in
+        the page&#39;s share settings.`,
     }),
-    analyticsUrl
+    alert.analyticsUrl
   );
 }

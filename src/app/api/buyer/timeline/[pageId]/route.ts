@@ -7,7 +7,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
-import { checkPageAccess } from "@/lib/team-auth";
+import { checkPageAccessFor } from "@/lib/team-auth";
+import { buyerEventDetail } from "@/lib/buyer-events";
 import { extractEmailFromFormData } from "@/lib/timeline-utils";
 import { withErrorHandler } from "@/lib/api-error";
 import type { TimelineEvent, TimelineEventType, TimelineVisitor } from "@/types";
@@ -31,13 +32,13 @@ export const GET = withErrorHandler(async (
     const url = req.nextUrl.searchParams;
     const range = url.get("range") ?? "30d";
     const cursorParam = url.get("cursor"); // "timestamp|lastId" or legacy ISO timestamp
-    const limit = Math.min(Number(url.get("limit") ?? 50), 100);
+    const rawLimit = Number.parseInt(url.get("limit") ?? "50", 10);
+    const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(rawLimit, 1), 100) : 50;
     const visitorFilter = url.get("visitorId");
     const typeFilter = url.get("types")?.split(",").filter(Boolean) as TimelineEventType[] | undefined;
 
-    // Same rules as every other page surface: PRIVATE = creator (while still a
-    // member of the page's team), TEAM = members. Never re-implemented inline.
-    const access = await checkPageAccess(pageId, "view");
+    // Buyer data follows page visibility — the central page ACL decides.
+    const access = await checkPageAccessFor(session.user.id, pageId, "view");
     if (!access.authorized) {
       const status = access.reason === "Page not found" ? 404 : 403;
       return NextResponse.json({ error: access.reason }, { status });
@@ -57,6 +58,11 @@ export const GET = withErrorHandler(async (
         // Legacy: plain ISO timestamp
         cursorDate = new Date(cursorParam);
       }
+    }
+
+    if (cursorDate && Number.isNaN(cursorDate.getTime())) {
+      cursorDate = undefined;
+      cursorLastId = undefined;
     }
 
     // Build date filter — use lte for cursor to include same-timestamp events
@@ -84,6 +90,7 @@ export const GET = withErrorHandler(async (
       formSubmissions,
       pageEvents,
       completedMapItems,
+      signals,
     ] = await Promise.all([
       // 1. First visits (BuyerSession where isReturn=false)
       prisma.buyerSession.findMany({
@@ -182,6 +189,23 @@ export const GET = withErrorHandler(async (
             take: limit + 1,
           })
         : Promise.resolve([])),
+
+      // 8. Buyer signals (forwarded link / new stakeholder)
+      prisma.buyerSignal.findMany({
+        where: {
+          pageId,
+          ...(visitorIds
+            ? { OR: [{ visitorId: { in: visitorIds } }, { contact: { visitors: { some: { id: { in: visitorIds } } } } }] }
+            : {}),
+          ...dateFilter("createdAt"),
+        },
+        include: {
+          contact: { select: { email: true, name: true } },
+          visitor: { select: { id: true, visitorHash: true } },
+        },
+        orderBy: { createdAt: "desc" },
+        take: limit + 1,
+      }),
     ]);
 
     // ── Normalize into TimelineEvent[] ──
@@ -229,8 +253,7 @@ export const GET = withErrorHandler(async (
     for (const ev of buyerEvents) {
       const type: TimelineEventType =
         ev.type === "CTA_CLICK" ? "cta_clicked" : "file_downloaded";
-      let meta: Record<string, string> = {};
-      try { meta = JSON.parse(ev.metadata); } catch { /* empty */ }
+      const meta = buyerEventDetail(ev.type, ev.metadata);
       events.push({
         id: `be-${ev.id}`,
         type,
@@ -267,6 +290,22 @@ export const GET = withErrorHandler(async (
         visitorEmail: null,
         detail: {},
         isSeller: true,
+      });
+    }
+
+    for (const sig of signals) {
+      const forwarded = sig.type === "FORWARDED";
+      events.push({
+        id: `sg-${sig.id}`,
+        type: forwarded ? "link_forwarded" : "stakeholder_discovered",
+        timestamp: sig.createdAt.toISOString(),
+        visitorHash: sig.visitor ? sig.visitor.visitorHash.slice(0, 8) : null,
+        visitorId: sig.visitor?.id ?? null,
+        visitorEmail: sig.contact?.email ?? null,
+        detail: forwarded
+          ? { contact: sig.contact?.name || sig.contact?.email || "A contact" }
+          : { email: sig.contact?.email ?? "" },
+        isSeller: false,
       });
     }
 

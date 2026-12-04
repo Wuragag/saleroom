@@ -263,7 +263,7 @@ export const LANDING_FAQ: FaqEntry[] = [
   {
     question: "What does Dealbeam track?",
     answer:
-      "Opens, visible-tab time on the page and on each tab, scroll depth per section, CTA clicks, downloads, form submissions and shares. Visitors receive an engagement score and an intent label — High Intent, Warm or Cold. Session replay is available as an opt-in.",
+      "Opens, visible-tab time on the page and on each tab, scroll depth per section, CTA clicks, downloads, form submissions and shares. Visitors receive an engagement score and an intent label — High Intent, Warm, Cooling or Cold — that decays when a buyer goes quiet. Session replay is available as an opt-in.",
   },
   {
     question: "Is there a free plan?",

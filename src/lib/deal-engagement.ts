@@ -11,7 +11,7 @@
  * cross-room count would double-count people.
  */
 
-import { getIntentLabel, type IntentLabel } from "@/lib/engagement-score";
+import { getIntentLabel, HIGH_INTENT_SCORE, type IntentLabel } from "@/lib/engagement-score";
 
 /** Per-linked-room aggregates, straight from grouped BuyerVisitor queries. */
 export interface DealPageEngagement {
@@ -22,7 +22,7 @@ export interface DealPageEngagement {
   topScore: number;
   /** BuyerVisitor rows on the page */
   visitorCount: number;
-  /** BuyerVisitor rows matching HIGH_INTENT_VISITOR_WHERE */
+  /** BuyerVisitor rows matching highIntentVisitorWhere() (active + engaged) */
   highIntentCount: number;
 }
 
@@ -36,7 +36,8 @@ export interface DealEngagementRollup {
 }
 
 export function rollupDealEngagement(
-  pages: DealPageEngagement[]
+  pages: DealPageEngagement[],
+  now: Date = new Date()
 ): DealEngagementRollup {
   let lastActivityAt: Date | null = null;
   let topScore = 0;
@@ -56,11 +57,19 @@ export function rollupDealEngagement(
     return { lastActivityAt: null, intent: null, topScore: 0 };
   }
 
-  // highIntentCount mirrors HIGH_INTENT_VISITOR_WHERE (CTA click, pricing-tab
-  // view, or 70+ stored score) — the DB-side version of getIntentLabel's
-  // override inputs, which the grouped query can't surface per-visitor.
+  // highIntentCount mirrors highIntentVisitorWhere() (CTA click, pricing-tab
+  // view, or 70+ stored score, active in the last 14 days) — the DB-side
+  // version of getIntentLabel's "High Intent", which the grouped query can't
+  // surface per visitor. Otherwise the best score decays with the most recent
+  // activity: an engaged deal that went quiet reads Cooling, then Cold.
+  // Recency is deal-wide, so with no currently high-intent visitor the score
+  // is capped below the High Intent threshold: a 75-scorer quiet for three
+  // weeks must not borrow a colleague's visit from yesterday and read High
+  // Intent while every per-page count says 0.
   const intent: IntentLabel =
-    highIntentCount > 0 ? "High Intent" : getIntentLabel(topScore, false, false);
+    highIntentCount > 0
+      ? "High Intent"
+      : getIntentLabel(Math.min(topScore, HIGH_INTENT_SCORE - 1), false, false, lastActivityAt, now);
 
   return { lastActivityAt, intent, topScore };
 }
