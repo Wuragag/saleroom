@@ -86,6 +86,7 @@ export const POST = withErrorHandler(async (
           coverLayout: original.coverLayout,
           coverHeight: original.coverHeight,
           heroLayout: original.heroLayout,
+          showContact: original.showContact,
           eyebrow: original.eyebrow,
           subtitle: original.subtitle,
           themeRadius: original.themeRadius,

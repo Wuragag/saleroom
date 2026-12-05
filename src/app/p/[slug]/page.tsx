@@ -220,7 +220,8 @@ export default async function PublishedPage({
     logoUrl: page.logoUrl,
     heroLayout: page.heroLayout,
   });
-  const rep = toPubRep(page.user);
+  // Seller can switch the rep card off (Design → Hero → Contact card).
+  const rep = page.showContact ? toPubRep(page.user) : null;
 
   // Deal-at-a-glance: derived from the plan server-side (same "now" is
   // handed to the client components so hydration matches).
@@ -299,6 +300,7 @@ export default async function PublishedPage({
             accentColor={accentColor}
             isDark={isDark}
             initialMap={initialMap}
+            nowIso={nowIso}
           />
         }
       />

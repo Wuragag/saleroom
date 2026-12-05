@@ -291,6 +291,20 @@ UI: [`ai-workspace`](../src/components/ai/ai-workspace.tsx),
 - **Public pages** — published pages are served at
   [`/p/[slug]`](../src/app/p/[slug]/page.tsx) with a unique, human-readable slug.
   Buyers need **no account** to view.
+- **Deal-room layout** — every published page (and the preview and editor,
+  which share [`PageShell`](../src/components/page-shell.tsx)) opens on a brand
+  hero band derived from the accent with contrast guards
+  ([`src/lib/pub-room-color.ts`](../src/lib/pub-room-color.ts)), then:
+  - a **"Your contact" card** with the page owner's name, email and avatar and
+    a tracked "Email" CTA ([`pub-rep`](../src/components/pub-rep.tsx)); the
+    seller can hide it per page (Design → Contact card, `Page.showContact`);
+  - when the page has a mutual action plan, **deal-at-a-glance tiles**: next
+    step, plan progress and target close
+    ([`pub-bento`](../src/components/pub-bento.tsx)), derived by
+    [`src/lib/map-summary.ts`](../src/lib/map-summary.ts) and updated live as
+    the buyer ticks steps;
+  - on phones, a **sticky next-step bar** ([`pub-next-bar`](../src/components/pub-next-bar.tsx));
+  - sticky **pill tabs**, or a left rail from 768px up when tab placement is "Left".
 - **Share modal** — copy the link, manage publish state, and (Pro+) set a password.
 - **Password protection** (Pro+) — gate a page behind a password
   ([`/p/[slug]/password`](../src/app/p/[slug]/password/page.tsx)).
@@ -321,6 +335,10 @@ A shared, trackable close plan embedded in a deal page (`MutualActionPlan` +
   name, optional **due date**, and completion state.
 - An overall plan title and target **close date**.
 - Drag-to-reorder; buyers can watch progress in real time.
+- Buyers see a **dated timeline** (one segment per step, a "today" marker,
+  due-soon / overdue states) over the step list; the current step is the
+  first open one. Dates are compared as UTC calendar days against the
+  server render time, the same instant the tiles above use.
 
 API: [`/api/pages/[id]/map`](../src/app/api/pages/[id]/map/route.ts) and
 `/map/items` (seller). Buyers read and tick their items through

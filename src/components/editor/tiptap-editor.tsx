@@ -143,6 +143,7 @@ export function TiptapEditor({ page, readOnly, lockedByName, isCreator = false, 
     heroLayout: page.heroLayout ?? DEFAULT_PAGE_STYLE.heroLayout,
     themeRadius: page.themeRadius ?? DEFAULT_PAGE_STYLE.themeRadius,
     themeDepth: page.themeDepth ?? DEFAULT_PAGE_STYLE.themeDepth,
+    showContact: page.showContact ?? DEFAULT_PAGE_STYLE.showContact,
   });
   const [coverImage, setCoverImage] = useState<string>(page.coverImage ?? "");
   const [eyebrow, setEyebrow] = useState<string>(page.eyebrow ?? "");
@@ -619,14 +620,20 @@ export function TiptapEditor({ page, readOnly, lockedByName, isCreator = false, 
   const isDark = isDarkBackground(pageStyle.background);
   const maxWidth = getMaxWidth(pageStyle.layoutWidth);
   const fontStyle = getFontStyle(pageStyle.font);
-  const pubCssVars = getPubCssVars({
-    accentColor: accent,
-    background: pageStyle.background,
-    font: pageStyle.font,
-    headingFont: pageStyle.headingFont,
-    themeRadius: pageStyle.themeRadius,
-    themeDepth: pageStyle.themeDepth,
-  });
+  // Contrast derivations loop — recompute only when the theme changes, not
+  // on every keystroke re-render.
+  const pubCssVars = useMemo(
+    () =>
+      getPubCssVars({
+        accentColor: accent,
+        background: pageStyle.background,
+        font: pageStyle.font,
+        headingFont: pageStyle.headingFont,
+        themeRadius: pageStyle.themeRadius,
+        themeDepth: pageStyle.themeDepth,
+      }),
+    [accent, pageStyle.background, pageStyle.font, pageStyle.headingFont, pageStyle.themeRadius, pageStyle.themeDepth]
+  );
   const coverHeightPx = getCoverHeight(pageStyle.coverHeight, pageStyle.coverLayout);
   // Overlay hero parity is exact in read-only mode; while editing, the cover
   // keeps its upload controls in a strip above the band and the hero fields
@@ -639,13 +646,18 @@ export function TiptapEditor({ page, readOnly, lockedByName, isCreator = false, 
 
   // Rep card + bento, derived exactly like /p/[slug] (owner from the route;
   // the signed-in creator when the page came from the AI workspace).
+  // The session fallback only ever stands in for the signed-in user's own
+  // page (a page just created in the AI workspace arrives without `rep`).
+  const ownsPage = Boolean(session?.user?.id) && page.userId === session?.user?.id;
   const rep = useMemo(
     () =>
-      page.rep ??
-      (isCreator && session?.user
-        ? toPubRep({ name: session.user.name, email: session.user.email, avatarUrl: session.user.image })
-        : null),
-    [page.rep, isCreator, session?.user]
+      !pageStyle.showContact
+        ? null
+        : page.rep ??
+          (ownsPage && session?.user
+            ? toPubRep({ name: session.user.name, email: session.user.email, avatarUrl: session.user.image })
+            : null),
+    [pageStyle.showContact, page.rep, ownsPage, session?.user]
   );
   const nowIso = useMemo(() => new Date().toISOString(), []);
   const hasSummary = summarizeMap(mapState.map, new Date(nowIso)) !== null;

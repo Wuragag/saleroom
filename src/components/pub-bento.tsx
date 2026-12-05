@@ -19,8 +19,10 @@ export const MAP_CHANGE_EVENT = "sr:map_change";
 /** Smooth-scroll to the plan (instant under reduced motion) and focus it. */
 export function scrollToPlan(e: MouseEvent<HTMLAnchorElement>) {
   const el = document.getElementById(PLAN_ANCHOR_ID);
-  if (!el) return; // let the plain #hash link do its thing
   e.preventDefault();
+  // No plan on screen (the editor keeps it in its own panel): stay put
+  // rather than writing a dead #hash, which the tab deep-link reads.
+  if (!el) return;
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   el.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
   const heading = el.querySelector<HTMLElement>("[data-plan-focus]");

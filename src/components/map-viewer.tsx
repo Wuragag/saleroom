@@ -26,6 +26,9 @@ interface MapViewerProps {
   initialMap?: MutualActionPlanData | null;
   /** Render toggles as local-only (no server writes) — used by the preview. */
   readOnly?: boolean;
+  /** Server render time (ISO). The same instant the bento / next-step bar
+   *  use, so all three agree and hydration matches near midnight. */
+  nowIso?: string;
 }
 
 /**
@@ -36,12 +39,14 @@ interface MapViewerProps {
  * the phone next-step bar. Buyers can toggle their own steps; every change
  * is broadcast (MAP_CHANGE_EVENT) so the bento updates with it.
  */
-export function MapViewer({ slug, isDark, initialMap, readOnly = false }: MapViewerProps) {
+export function MapViewer({ slug, isDark, initialMap, readOnly = false, nowIso }: MapViewerProps) {
   const hasInitial = initialMap !== undefined;
   const [map, setMap] = useState<MutualActionPlanData | null>(initialMap ?? null);
   const [loading, setLoading] = useState(!hasInitial);
   const [justToggled, setJustToggled] = useState<string | null>(null);
   const firstMap = useRef(true);
+  // Fixed for the life of the page (like the bento) — not re-read per render.
+  const [now] = useState(() => (nowIso ? new Date(nowIso) : new Date()));
 
   const fetchMap = useCallback(async () => {
     try {
@@ -76,7 +81,6 @@ export function MapViewer({ slug, isDark, initialMap, readOnly = false }: MapVie
   if (loading) return <MapViewerSkeleton isDark={isDark} />;
   if (!map || map.items.length === 0) return null;
 
-  const now = new Date();
   const todayKey = now.toISOString().slice(0, 10);
   const summary = summarizeMap(map, now)!;
   const todayPos = todayOnTrack(summary, now);

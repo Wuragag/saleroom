@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { deriveHeroPalette, deriveRoomColors } from "../pub-room-color";
-import { contrastRatio } from "../pub-color";
+import { contrastRatio, deriveBrandRamp } from "../pub-color";
 import { BACKGROUND_OPTIONS, ACCENT_COLORS, THEME_PRESETS, DEFAULT_PAGE_STYLE } from "../page-styles";
 import { PRESET_COLORS } from "../color-palettes";
 
@@ -97,7 +97,15 @@ describe("deriveRoomColors", () => {
         ]) {
           expect(contrastRatio(ink, wash)).toBeGreaterThanOrEqual(4.5);
           expect(contrastRatio(ink, c.raise)).toBeGreaterThanOrEqual(4.5);
+          // Overdue / due-soon text on the current ("up next") step
+          expect(contrastRatio(ink, c.currentRow), `${accent} status on current`).toBeGreaterThanOrEqual(4.5);
         }
+        expect(contrastRatio(c.sellerInk, c.currentRow), `${accent} up-next flag`).toBeGreaterThanOrEqual(4.5);
+        const body = deriveBrandRamp(accent === "not-a-color" ? "#64748b" : accent, bg).body;
+        expect(contrastRatio(body, c.currentRow), `${accent} body on current`).toBeGreaterThanOrEqual(4.5);
+        // Checkbox outline is a UI component: 3:1 on both row surfaces
+        expect(contrastRatio(c.stepBorder, c.raise), `${accent} box`).toBeGreaterThanOrEqual(3);
+        expect(contrastRatio(c.stepBorder, c.currentRow), `${accent} box current`).toBeGreaterThanOrEqual(3);
       }
     });
   }

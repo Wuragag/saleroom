@@ -62,6 +62,7 @@ export interface PageData {
   coverLayout: string;
   coverHeight: string;
   heroLayout: string;
+  showContact?: boolean;
   eyebrow: string;
   subtitle: string;
   themeRadius: string;

@@ -106,7 +106,7 @@ export default async function PreviewPage({
     logoUrl: page.logoUrl,
     heroLayout: page.heroLayout,
   });
-  const rep = toPubRep(page.user);
+  const rep = page.showContact ? toPubRep(page.user) : null;
   const nowIso = new Date().toISOString();
   const hasSummary = summarizeMap(initialMap, new Date(nowIso)) !== null;
 
@@ -222,6 +222,7 @@ export default async function PreviewPage({
             accentColor={accentColor}
             isDark={isDark}
             initialMap={initialMap}
+            nowIso={nowIso}
             readOnly
           />
         }

@@ -31,7 +31,7 @@ const OPTIMIZABLE = /^https:\/\/[a-z0-9-]+\.public\.blob\.vercel-storage\.com\//
  */
 export function PubRepCard({ rep, subject }: { rep: PubRep; subject?: string }) {
   const first = rep.name.split(/\s+/)[0] || rep.name;
-  const href = `mailto:${rep.email}${subject ? `?subject=${encodeURIComponent(subject)}` : ""}`;
+  const href = `mailto:${encodeURI(rep.email)}${subject ? `?subject=${encodeURIComponent(subject)}` : ""}`;
   const src = rep.avatarUrl && /^https:\/\//i.test(rep.avatarUrl) ? rep.avatarUrl : null;
   return (
     <aside className="pub-rep" aria-label="Your contact">

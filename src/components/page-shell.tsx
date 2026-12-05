@@ -102,7 +102,6 @@ export function PageShell({
     <main
       className="pub-room min-h-screen w-full relative"
       data-motion={motion ? undefined : "off"}
-      data-dark={isDark ? "" : undefined}
       style={
         {
           backgroundColor: bgHex,

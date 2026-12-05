@@ -15,6 +15,7 @@
 import {
   accentInk,
   contrastRatio,
+  deriveBrandRamp,
   ensureContrast,
   hexAlpha,
   hexToRgb,
@@ -162,6 +163,23 @@ export interface RoomColors {
   /** Buyer owner chip (warm neutral, distinct from any accent). */
   buyerWash: string;
   buyerInk: string;
+  /** Tint behind the plan's current ("up next") step — status, flag and
+   *  owner text are guarded against it too. */
+  currentRow: string;
+  /** Plan checkbox border — ≥ 3:1 (UI component) on raise and currentRow. */
+  stepBorder: string;
+}
+
+/** Nudges `ink` until it clears `min` against every background in `bgs`.
+ *  The backgrounds share a lightness side, so the nudges converge. */
+function guardAll(ink: string, bgs: string[], min: number): string {
+  let out = ink;
+  for (let pass = 0; pass < 4; pass++) {
+    const weak = bgs.find((b) => contrastRatio(out, b) < min);
+    if (!weak) return out;
+    out = ensureContrast(out, weak, min);
+  }
+  return out;
 }
 
 /**
@@ -199,22 +217,31 @@ export function deriveRoomColors(accentHex: string, pageBgHex: string): RoomColo
   const accentFillEdge =
     contrastRatio(accentFill, raise) < 1.5 ? hexAlpha(dark ? WHITE : BLACK, 0.14) : "transparent";
 
+  const sellerWash = mix(accent, raise, dark ? 0.2 : 0.1);
+  // Current-step tint: 70% seller wash on raise, eased back until the page's
+  // body text (step meta, dates) still clears 4.5:1 on it.
+  const body = deriveBrandRamp(accent, bg).body;
+  let currentRow = mix(sellerWash, raise, 0.7);
+  for (let w = 0.6; w >= 0 && contrastRatio(body, currentRow) < 4.5; w -= 0.1) {
+    currentRow = mix(sellerWash, raise, w);
+  }
+
   const status = (lightInk: string, darkInk: string) => {
     const base = dark ? darkInk : lightInk;
     const wash = mix(base, raise, dark ? 0.16 : 0.1);
-    // Guard against the wash first, then confirm against the bare surface.
-    let ink = ensureContrast(base, wash, 4.5);
-    if (contrastRatio(ink, raise) < 4.5) ink = ensureContrast(ink, raise, 4.5);
-    return { ink, wash };
+    // Status text sits on its wash, the bare surface and the current-step
+    // tint (the step that is overdue is usually the current one).
+    return { ink: guardAll(base, [wash, raise, currentRow], 4.5), wash };
   };
   const ok = status("#15803d", "#4ade80");
   const warn = status("#9a5800", "#fbbf24");
   const bad = status("#b42318", "#f87171");
 
-  const sellerWash = mix(accent, raise, dark ? 0.2 : 0.1);
-  const sellerInk = ensureContrast(accent, sellerWash, 4.5);
+  // Seller ink is also the "Up next" flag on the current-step tint.
+  const sellerInk = guardAll(accent, [sellerWash, currentRow], 4.5);
   const buyerWash = mix("#c28a55", raise, dark ? 0.22 : 0.16);
   const buyerInk = ensureContrast(dark ? "#e6c7a6" : "#6a4524", buyerWash, 4.5);
+  const stepBorder = guardAll(mix(dark ? WHITE : BLACK, raise, 0.42), [raise, currentRow], 3);
 
   return {
     raise,
@@ -232,5 +259,7 @@ export function deriveRoomColors(accentHex: string, pageBgHex: string): RoomColo
     sellerInk,
     buyerWash,
     buyerInk,
+    currentRow,
+    stepBorder,
   };
 }

@@ -61,6 +61,17 @@ export function TabbedPageView({
   const anchors = useMemo(() => buildTabAnchors(tabs), [tabs]);
   const tabButtons = useRef(new Map<string, HTMLButtonElement>());
   const scrollerRef = useRef<HTMLDivElement>(null);
+  // The left placement is a vertical rail only from 768px up (globals.css);
+  // below that it is the same horizontal strip as "top".
+  const [railVertical, setRailVertical] = useState(true);
+  useEffect(() => {
+    if (tabPlacement !== "left") return;
+    const mq = window.matchMedia("(min-width: 768px)");
+    const sync = () => setRailVertical(mq.matches);
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, [tabPlacement]);
 
   const activeTab = tabs.find((t) => t.id === activeTabId) ?? tabs[0];
   const showTabs = tabs.length > 1;
@@ -249,7 +260,7 @@ export function TabbedPageView({
   if (tabPlacement === "left") {
     return (
       <div className="pub-tabs" data-placement="left">
-        {strip("vertical")}
+        {strip(railVertical ? "vertical" : "horizontal")}
         <div className="pub-tabs-main">
           {panel}
           {after}

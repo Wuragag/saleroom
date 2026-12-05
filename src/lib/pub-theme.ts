@@ -139,6 +139,8 @@ export function getPubCssVars(opts: {
     "--pub-seller-ink":       room.sellerInk,
     "--pub-buyer-wash":       room.buyerWash,
     "--pub-buyer-ink":        room.buyerInk,
+    "--pub-step-current":     room.currentRow,
+    "--pub-step-border":      room.stepBorder,
     // Brand hero band; .pub-on-hero re-points the text vars at these so the
     // editor's editable hero fields inherit band-safe colours too.
     "--pub-hero-bg":          hero.bg,
