@@ -102,6 +102,7 @@ const STYLE_FIELD_VALIDATORS: Record<string, (v: unknown) => boolean> = {
   logoUrl: isValidOptionalUrl,
   coverImage: isValidOptionalUrl,
   links: isValidLinksJson,
+  showContact: (v) => typeof v === "boolean",
 };
 
 export interface StylePatchResult {

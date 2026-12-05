@@ -134,4 +134,11 @@ describe("validatePageStylePatch", () => {
       validatePageStylePatch({ font: "dmsans", background: "nope" })
     ).toEqual({ ok: false, field: "background" });
   });
+
+  it("accepts a boolean showContact only", () => {
+    expect(validatePageStylePatch({ showContact: false }).ok).toBe(true);
+    expect(validatePageStylePatch({ showContact: true }).ok).toBe(true);
+    expect(validatePageStylePatch({ showContact: "false" })).toEqual({ ok: false, field: "showContact" });
+    expect(validatePageStylePatch({ showContact: 0 })).toEqual({ ok: false, field: "showContact" });
+  });
 });

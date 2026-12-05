@@ -1,6 +1,7 @@
 import type { CSSProperties } from "react";
 import { BACKGROUND_OPTIONS, COVER_HEIGHTS, DEPTH_OPTIONS, RADIUS_OPTIONS, getBgHex, getFontStyle } from "./page-styles";
 import { deriveBrandRamp, hexAlpha } from "./pub-color";
+import { deriveHeroPalette, deriveRoomColors } from "./pub-room-color";
 
 /**
  * Shared published-page theme helpers, consumed by the public page
@@ -15,6 +16,9 @@ import { deriveBrandRamp, hexAlpha } from "./pub-color";
 export function isDarkBackground(background: string | null | undefined): boolean {
   return BACKGROUND_OPTIONS.find((o) => o.value === background)?.dark ?? false;
 }
+
+/** Wide container for the hero band, bento and left-rail layouts. */
+export const PUB_WIDE_WIDTH = "1200px";
 
 const MAX_WIDTHS: Record<string, string> = {
   narrow: "580px",
@@ -78,6 +82,8 @@ export function getPubCssVars(opts: {
   const headingFamily = (headingStyle.fontFamily as string) ?? bodyFamily;
   const radius = getRadiusVars(opts.themeRadius);
   const shadow = getShadowVars(opts.themeDepth, opts.accentColor, isDark);
+  const hero = deriveHeroPalette(opts.accentColor, bgHex);
+  const room = deriveRoomColors(opts.accentColor, bgHex);
   return {
     "--pub-accent":           opts.accentColor,
     // Contrast-guarded accent variants — accent-safe is the ONLY accent to
@@ -114,6 +120,38 @@ export function getPubCssVars(opts: {
     "--pub-font-body":        bodyFamily,
     "--pub-font-heading":     headingFamily,
     "--pub-title-weight":     opts.headingFont ? "700" : "600",
+    // ── Deal-room layout (pub-room-color.ts) ──
+    "--pub-bg":               bgHex,
+    "--pub-surface-strong":   ramp.surfaceStrong,
+    // Raised cards: rep card, bento tiles, plan list.
+    "--pub-raise":            room.raise,
+    "--pub-accent-fill":      room.accentFill,
+    "--pub-on-accent":        room.onAccent,
+    "--pub-on-accent-muted":  room.onAccentMuted,
+    "--pub-accent-fill-edge": room.accentFillEdge,
+    "--pub-ok":               room.ok,
+    "--pub-ok-wash":          room.okWash,
+    "--pub-warn":             room.warn,
+    "--pub-warn-wash":        room.warnWash,
+    "--pub-bad":              room.bad,
+    "--pub-bad-wash":         room.badWash,
+    "--pub-seller-wash":      room.sellerWash,
+    "--pub-seller-ink":       room.sellerInk,
+    "--pub-buyer-wash":       room.buyerWash,
+    "--pub-buyer-ink":        room.buyerInk,
+    "--pub-step-current":     room.currentRow,
+    "--pub-step-border":      room.stepBorder,
+    // Brand hero band; .pub-on-hero re-points the text vars at these so the
+    // editor's editable hero fields inherit band-safe colours too.
+    "--pub-hero-bg":          hero.bg,
+    "--pub-hero-glow":        hero.glow,
+    "--pub-hero-heading":     hero.heading,
+    "--pub-hero-subheading":  hero.subheading,
+    "--pub-hero-muted":       hero.muted,
+    "--pub-hero-accent":      hero.accent,
+    "--pub-hero-divider":     hero.divider,
+    "--pub-hero-chip":        hero.chip,
+    "--pub-hero-edge":        hero.edge,
   } as CSSProperties;
 }
 

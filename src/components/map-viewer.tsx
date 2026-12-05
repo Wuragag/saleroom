@@ -1,13 +1,22 @@
 "use client";
 
-import { useState, useCallback, useEffect } from "react";
-import { Check, Calendar, User } from "lucide-react";
+import { useState, useCallback, useEffect, useRef, type CSSProperties } from "react";
+import { Check } from "lucide-react";
 import { apiClient } from "@/lib/api-client";
+import {
+  formatDayLabel,
+  relativeDays,
+  summarizeMap,
+  todayOnTrack,
+  type MapStepSummary,
+} from "@/lib/map-summary";
+import { MAP_CHANGE_EVENT, PLAN_ANCHOR_ID } from "@/components/pub-bento";
 import type { MutualActionPlanData, MapItemData } from "@/types";
 
 interface MapViewerProps {
   slug: string;
-  accentColor: string;
+  /** @deprecated Colours come from the --pub-* theme vars; kept for callers. */
+  accentColor?: string;
   isDark: boolean;
   /**
    * Server-fetched map (preview uses this — the public /p/[slug]/map
@@ -17,18 +26,27 @@ interface MapViewerProps {
   initialMap?: MutualActionPlanData | null;
   /** Render toggles as local-only (no server writes) — used by the preview. */
   readOnly?: boolean;
+  /** Server render time (ISO). The same instant the bento / next-step bar
+   *  use, so all three agree and hydration matches near midnight. */
+  nowIso?: string;
 }
 
-export function MapViewer({
-  slug,
-  accentColor,
-  isDark,
-  initialMap,
-  readOnly = false,
-}: MapViewerProps) {
+/**
+ * Buyer-facing Mutual Action Plan, drawn as a dated track (one segment per
+ * step, a "today" marker) over the step list. States — done / current (the
+ * first open step) / upcoming, plus overdue and due-soon — come from
+ * summarizeMap (lib/map-summary.ts), the same derivation as the bento and
+ * the phone next-step bar. Buyers can toggle their own steps; every change
+ * is broadcast (MAP_CHANGE_EVENT) so the bento updates with it.
+ */
+export function MapViewer({ slug, isDark, initialMap, readOnly = false, nowIso }: MapViewerProps) {
   const hasInitial = initialMap !== undefined;
   const [map, setMap] = useState<MutualActionPlanData | null>(initialMap ?? null);
   const [loading, setLoading] = useState(!hasInitial);
+  const [justToggled, setJustToggled] = useState<string | null>(null);
+  const firstMap = useRef(true);
+  // Fixed for the life of the page (like the bento) — not re-read per render.
+  const [now] = useState(() => (nowIso ? new Date(nowIso) : new Date()));
 
   const fetchMap = useCallback(async () => {
     try {
@@ -46,16 +64,31 @@ export function MapViewer({
     fetchMap();
   }, [fetchMap, hasInitial]);
 
+  // Tell the bento / next-step bar whenever the plan changes after mount.
+  useEffect(() => {
+    if (firstMap.current) {
+      firstMap.current = false;
+      return;
+    }
+    if (!map) return;
+    window.dispatchEvent(
+      new CustomEvent(MAP_CHANGE_EVENT, { detail: { closeDate: map.closeDate, items: map.items } })
+    );
+  }, [map]);
+
   // Show a lightweight skeleton while the map loads so the section does not
   // pop in abruptly. Once loaded, the map is optional — render nothing if empty.
   if (loading) return <MapViewerSkeleton isDark={isDark} />;
   if (!map || map.items.length === 0) return null;
 
-  const completedCount = map.items.filter((i) => i.completed).length;
-  const totalCount = map.items.length;
-  const progress = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
+  const todayKey = now.toISOString().slice(0, 10);
+  const summary = summarizeMap(map, now)!;
+  const todayPos = todayOnTrack(summary, now);
+  const dated = summary.steps.filter((s) => s.dueKey);
+  const itemsById = new Map(map.items.map((i) => [i.id, i]));
 
   const toggleItem = async (itemId: string, completed: boolean) => {
+    setJustToggled(completed ? itemId : null);
     // Optimistic update
     setMap((prev) => {
       if (!prev) return prev;
@@ -77,146 +110,104 @@ export function MapViewer({
   };
 
   return (
-    <div
-      className="mt-12 pt-10"
-      style={{ borderTop: "1px solid var(--pub-divider)" }}
-    >
-      {/* Header */}
-      <div className="flex items-start justify-between gap-4 mb-6">
-        <div>
-          <h2
-            className="text-xl font-bold tracking-tight"
-            style={{
-              color: "var(--pub-heading-color)",
-              fontFamily: "var(--pub-font-body, inherit)",
-            }}
-          >
+    <section id={PLAN_ANCHOR_ID} className="pub-plan" aria-labelledby="pub-plan-title">
+      <div className="pub-plan-head">
+        <div className="min-w-0">
+          <p className="pub-plan-kicker">Mutual action plan</p>
+          <h2 id="pub-plan-title" className="pub-plan-title" tabIndex={-1} data-plan-focus="">
             {map.title}
           </h2>
-          {map.closeDate && (
-            <p
-              className="text-sm mt-1 flex items-center gap-1.5"
-              style={{ color: "var(--pub-body-color)" }}
-            >
-              <Calendar className="h-3.5 w-3.5" />
-              Target close:{" "}
-              {new Date(map.closeDate).toLocaleDateString("en-US", {
-                month: "long",
-                day: "numeric",
-                year: "numeric",
-              })}
-            </p>
-          )}
         </div>
-        <div
-          className="text-right flex-shrink-0"
-          style={{ color: "var(--pub-body-color)" }}
-        >
-          <span
-            className="text-2xl font-bold tabular-nums"
-            style={{ color: accentColor }}
-          >
-            {progress}%
+        <p className="pub-plan-meta">
+          <span>
+            <b className="pub-num">
+              {summary.done} of {summary.total}
+            </b>{" "}
+            steps done
           </span>
-          <p className="text-xs mt-0.5">
-            {completedCount} of {totalCount}
-          </p>
+          {summary.target && (
+            <span>
+              {summary.target.source === "close" ? "Target close" : "Final milestone"}{" "}
+              <b className="pub-num">{formatDayLabel(summary.target.dateKey, todayKey, true)}</b>
+            </span>
+          )}
+          {summary.overdueCount > 0 && (
+            <span className="pub-chip" data-tone="bad">
+              {summary.overdueCount} overdue
+            </span>
+          )}
+        </p>
+      </div>
+
+      {/* Dated track: one segment per step; decorative (the list carries it all) */}
+      <div className="pub-track" aria-hidden="true" data-now={todayPos !== null ? "" : undefined}>
+        {todayPos !== null && (
+          <span
+            className="pub-track-now"
+            data-flip={todayPos > 0.82 ? "" : undefined}
+            style={{ left: `${(todayPos * 100).toFixed(2)}%` } as CSSProperties}
+          >
+            <b>Today</b>
+          </span>
+        )}
+        <div className="pub-lane">
+          {summary.steps.map((s) => (
+            <span key={s.index} data-state={s.state} data-overdue={s.overdue ? "" : undefined} />
+          ))}
         </div>
+        {dated.length > 0 && (
+          <div className="pub-track-ends">
+            <span>{formatDayLabel(dated[0].dueKey!, todayKey)}</span>
+            {dated.length > 1 && <span>{formatDayLabel(dated[dated.length - 1].dueKey!, todayKey)}</span>}
+          </div>
+        )}
       </div>
 
-      {/* Progress bar */}
-      <div
-        className="h-2 rounded-full overflow-hidden mb-8"
-        style={{ background: isDark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.06)" }}
-      >
-        <div
-          className="h-full rounded-full transition-all duration-500 ease-out"
-          style={{ width: `${progress}%`, background: accentColor }}
-        />
-      </div>
-
-      {/* Items */}
-      <div className="space-y-0">
-        {map.items.map((item, i) => (
-          <MapViewerItem
-            key={item.id}
-            item={item}
-            accentColor={accentColor}
-            isDark={isDark}
-            isLast={i === map.items.length - 1}
-            onToggle={(completed) => toggleItem(item.id, completed)}
-          />
-        ))}
-      </div>
-    </div>
+      <ol className="pub-steps">
+        {summary.steps.map((step) => {
+          const item = step.id ? itemsById.get(step.id) : undefined;
+          if (!item) return null;
+          return (
+            <MapViewerItem
+              key={item.id}
+              item={item}
+              step={step}
+              todayKey={todayKey}
+              just={justToggled === item.id}
+              onToggle={(completed) => toggleItem(item.id, completed)}
+            />
+          );
+        })}
+      </ol>
+    </section>
   );
 }
 
-// ── Loading skeleton — mirrors the map layout while data is fetched ──
+// ── Loading skeleton — mirrors the plan layout while data is fetched ──
 
 function MapViewerSkeleton({ isDark }: { isDark: boolean }) {
   const block = isDark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.06)";
-
+  const bar = (w: string, h: number, extra?: CSSProperties) => (
+    <div className="rounded-md animate-pulse" style={{ width: w, height: h, background: block, ...extra }} />
+  );
   return (
-    <div
-      className="mt-12 pt-10"
-      style={{ borderTop: "1px solid var(--pub-divider)" }}
-      aria-hidden="true"
-    >
-      {/* Header */}
-      <div className="flex items-start justify-between gap-4 mb-6">
+    <div className="pub-plan" aria-hidden="true">
+      <div className="pub-plan-head">
         <div className="space-y-2">
-          <div
-            className="h-6 w-48 rounded-md animate-pulse"
-            style={{ background: block }}
-          />
-          <div
-            className="h-4 w-32 rounded-md animate-pulse"
-            style={{ background: block }}
-          />
-        </div>
-        <div className="flex flex-col items-end gap-2">
-          <div
-            className="h-7 w-14 rounded-md animate-pulse"
-            style={{ background: block }}
-          />
-          <div
-            className="h-3 w-16 rounded-md animate-pulse"
-            style={{ background: block }}
-          />
+          {bar("8rem", 16)}
+          {bar("14rem", 28)}
         </div>
       </div>
-
-      {/* Progress bar */}
-      <div
-        className="h-2 rounded-full overflow-hidden mb-8 animate-pulse"
-        style={{ background: block }}
-      />
-
-      {/* Items */}
-      <div className="space-y-0">
+      <div className="pub-track">{bar("100%", 8)}</div>
+      <div className="pub-steps">
         {[0, 1, 2].map((i) => (
-          <div
-            key={i}
-            className="flex items-start gap-4 py-4"
-            style={{
-              borderBottom: i === 2 ? "none" : "1px solid var(--pub-divider)",
-            }}
-          >
-            <div
-              className="flex-shrink-0 mt-0.5 h-5 w-5 rounded-md animate-pulse"
-              style={{ background: block }}
-            />
-            <div className="flex-1 min-w-0 space-y-2">
-              <div
-                className="h-4 w-3/4 rounded-md animate-pulse"
-                style={{ background: block }}
-              />
-              <div
-                className="h-4 w-24 rounded-full animate-pulse"
-                style={{ background: block }}
-              />
+          <div key={i} className="pub-step">
+            {bar("20px", 20)}
+            <div className="space-y-2">
+              {bar("70%", 16)}
+              {bar("6rem", 16)}
             </div>
+            {bar("3rem", 16)}
           </div>
         ))}
       </div>
@@ -224,123 +215,81 @@ function MapViewerSkeleton({ isDark }: { isDark: boolean }) {
   );
 }
 
-// ── Single item in the buyer view ──
+// ── Single step in the buyer view ──
 
 function MapViewerItem({
   item,
-  accentColor,
-  isDark,
-  isLast,
+  step,
+  todayKey,
+  just,
   onToggle,
 }: {
   item: MapItemData;
-  accentColor: string;
-  isDark: boolean;
-  isLast: boolean;
+  step: MapStepSummary;
+  todayKey: string;
+  just: boolean;
   onToggle: (completed: boolean) => void;
 }) {
-  const isOverdue =
-    item.dueDate && !item.completed && new Date(item.dueDate) < new Date();
   // Buyers can only check off their own steps — the public toggle endpoint
   // rejects seller items, so don't offer a control that would just snap back.
   const buyerOwned = item.ownerType === "buyer";
-  const boxStyle = {
-    borderColor: item.completed ? accentColor : isDark ? "rgba(255,255,255,0.2)" : "rgba(0,0,0,0.2)",
-    background: item.completed ? accentColor : "transparent",
-  };
+  const tone = step.overdue ? "late" : step.dueSoon ? "soon" : undefined;
+  const check = <Check aria-hidden="true" strokeWidth={3} />;
 
   return (
-    <div
-      className="flex items-start gap-4 py-4"
-      style={{
-        borderBottom: isLast ? "none" : "1px solid var(--pub-divider)",
-      }}
+    <li
+      className="pub-step"
+      data-state={step.state}
+      data-overdue={step.overdue ? "" : undefined}
+      data-just={just ? "" : undefined}
     >
       {/* Checkbox (buyer steps) / status indicator (seller steps) */}
       {buyerOwned ? (
         <button
+          type="button"
           onClick={() => onToggle(!item.completed)}
-          className="relative flex-shrink-0 mt-0.5 h-5 w-5 rounded-md border-2 transition-all duration-200 flex items-center justify-center"
-          style={boxStyle}
+          className="pub-step-box"
+          data-checked={item.completed ? "" : undefined}
           aria-label={item.completed ? "Mark incomplete" : "Mark complete"}
         >
-          {item.completed && <Check className="h-3 w-3 text-white" strokeWidth={3} />}
+          {check}
         </button>
       ) : (
         <span
           role="img"
           aria-label={item.completed ? "Completed by the seller" : "Seller step, not yet complete"}
           title={item.completed ? "Completed by the seller" : "Your seller completes this step"}
-          className="relative flex-shrink-0 mt-0.5 h-5 w-5 rounded-md border-2 flex items-center justify-center cursor-default"
-          style={{ ...boxStyle, opacity: item.completed ? 1 : 0.55 }}
+          className="pub-step-box"
+          data-checked={item.completed ? "" : undefined}
+          data-seller=""
         >
-          {item.completed && <Check className="h-3 w-3 text-white" strokeWidth={3} />}
+          {check}
         </span>
       )}
 
-      {/* Content */}
-      <div className="flex-1 min-w-0">
-        <p
-          className="text-sm font-medium transition-all duration-200"
-          style={{
-            color: item.completed
-              ? "var(--pub-body-color)"
-              : "var(--pub-heading-color)",
-            textDecoration: item.completed ? "line-through" : "none",
-            opacity: item.completed ? 0.6 : 1,
-          }}
-        >
-          {item.title}
-        </p>
-        <div className="flex items-center gap-3 mt-1.5 flex-wrap">
-          {/* Owner badge */}
-          <span
-            className="inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full"
-            style={{
-              background:
-                item.ownerType === "buyer"
-                  ? `${accentColor}18`
-                  : isDark
-                  ? "rgba(255,255,255,0.06)"
-                  : "rgba(0,0,0,0.05)",
-              color:
-                item.ownerType === "buyer"
-                  ? accentColor
-                  : "var(--pub-body-color)",
-            }}
-          >
-            {item.ownerType === "buyer" ? "Buyer" : "Seller"}
+      <div className="pub-step-main">
+        {step.state === "current" && <span className="pub-step-flag">Up next</span>}
+        <p className="pub-step-title">{item.title}</p>
+        <div className="pub-step-meta">
+          <span className="pub-owner" data-side={buyerOwned ? "buyer" : "seller"}>
+            {buyerOwned ? "Buyer" : "Seller"}
           </span>
-
-          {item.ownerName && (
-            <span
-              className="flex items-center gap-1 text-xs"
-              style={{ color: "var(--pub-body-color)" }}
-            >
-              <User className="h-3 w-3" />
-              {item.ownerName}
-            </span>
-          )}
-
-          {item.dueDate && (
-            <span
-              className="flex items-center gap-1 text-xs"
-              style={{
-                color: isOverdue
-                  ? "hsl(var(--destructive))"
-                  : "var(--pub-body-color)",
-              }}
-            >
-              <Calendar className="h-3 w-3" />
-              {new Date(item.dueDate).toLocaleDateString("en-US", {
-                month: "short",
-                day: "numeric",
-              })}
-              {isOverdue && " (overdue)"}
-            </span>
-          )}
+          {step.ownerName && <span className="pub-step-owner">{step.ownerName}</span>}
         </div>
       </div>
-    </div>
+
+      <div className="pub-step-due pub-num" data-tone={tone}>
+        {step.dueKey ? (
+          <>
+            <span>{formatDayLabel(step.dueKey, todayKey)}</span>
+            {step.state !== "done" && step.daysUntilDue !== null && (
+              <small>{step.overdue ? "Overdue" : relativeDays(step.daysUntilDue)}</small>
+            )}
+          </>
+        ) : (
+          <small>No date</small>
+        )}
+      </div>
+    </li>
   );
 }

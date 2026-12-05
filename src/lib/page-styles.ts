@@ -156,6 +156,8 @@ export interface PageStyle {
   heroLayout: string;
   themeRadius: string;
   themeDepth: string;
+  /** "Your contact" rep card (page owner's name + email) in the hero. */
+  showContact: boolean;
 }
 
 export const DEFAULT_PAGE_STYLE: PageStyle = {
@@ -175,4 +177,5 @@ export const DEFAULT_PAGE_STYLE: PageStyle = {
   heroLayout: "left",
   themeRadius: "default",
   themeDepth: "default",
+  showContact: true,
 };

@@ -7,6 +7,10 @@ import { getPubCssVars, getMaxWidth, isDarkBackground } from "@/lib/pub-theme";
 import { PageShell } from "@/components/page-shell";
 import { PubCover } from "@/components/pub-cover";
 import { buildPageHero } from "@/components/pub-hero";
+import { PubRepCard, toPubRep } from "@/components/pub-rep";
+import { PubBento } from "@/components/pub-bento";
+import { PubNextBar } from "@/components/pub-next-bar";
+import { summarizeMap } from "@/lib/map-summary";
 import { PublishedFormHydrator } from "@/components/published-form";
 import { MapViewer } from "@/components/map-viewer";
 import { PubFontLinks } from "@/components/pub-font-links";
@@ -16,7 +20,11 @@ import { getTeamPlan, PLAN_LIMITS } from "@/lib/plan-limits";
 import { parseDocJson, renderPubHtml } from "@/lib/pub-html";
 import { serializeMap } from "@/lib/map-serialize";
 import Link from "next/link";
+import type { CSSProperties } from "react";
 import { Pencil } from "lucide-react";
+
+/** Fixed height of the sticky preview banner (px, border included); the tab strip sticks below it. */
+const PREVIEW_BANNER_H = 46;
 
 export default async function PreviewPage({
   params,
@@ -30,7 +38,10 @@ export default async function PreviewPage({
   // Fetch by ID — no published filter so drafts work too
   const page = await prisma.page.findUnique({
     where: { id },
-    include: { tabs: { orderBy: { order: "asc" } } },
+    include: {
+      tabs: { orderBy: { order: "asc" } },
+      user: { select: { name: true, lastName: true, email: true, avatarUrl: true } },
+    },
   });
 
   if (!page) notFound();
@@ -86,21 +97,26 @@ export default async function PreviewPage({
     showBranding = !(kit?.hideBranding && PLAN_LIMITS[plan].hideBranding);
   }
 
-  // Hero elements — rendered on the cover in overlay layout, in the column otherwise
+  // Hero elements — on the brand band, or on the cover in overlay layout
   const overlayHero = Boolean(page.coverImage) && page.coverLayout === "overlay";
   const hero = buildPageHero({
     title: page.title,
     eyebrow: page.eyebrow,
     subtitle: page.subtitle,
     logoUrl: page.logoUrl,
-    overlay: overlayHero,
     heroLayout: page.heroLayout,
   });
+  const rep = page.showContact ? toPubRep(page.user) : null;
+  const nowIso = new Date().toISOString();
+  const hasSummary = summarizeMap(initialMap, new Date(nowIso)) !== null;
 
   const previewBanner = (
     <div
-      className="sticky top-0 z-50 w-full flex items-center justify-between px-5 py-2.5 text-xs font-medium"
+      className="sticky top-0 z-50 w-full flex items-center justify-between gap-3 px-5 text-xs font-medium"
       style={{
+        // Fixed height (border included) so the sticky tab strip can sit
+        // exactly below it at every width: --pub-sticky-top below.
+        height: PREVIEW_BANNER_H,
         background: isDark ? "rgba(30,20,0,0.92)" : "rgba(255,248,220,0.97)",
         borderBottom: "1px solid rgba(234,179,8,0.35)",
         backdropFilter: "blur(10px)",
@@ -108,8 +124,9 @@ export default async function PreviewPage({
         color: isDark ? "#fbbf24" : "#92400e",
       }}
     >
-      <span style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+      <span style={{ display: "flex", alignItems: "center", gap: "0.5rem", minWidth: 0 }}>
         <span style={{
+          flexShrink: 0,
           display: "inline-flex",
           alignItems: "center",
           justifyContent: "center",
@@ -122,8 +139,10 @@ export default async function PreviewPage({
         }}>
           ◉
         </span>
-        Preview mode — changes are saved automatically but this page is{" "}
-        {page.published ? "published" : "not yet published"}.
+        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+          Preview mode — changes are saved automatically but this page is{" "}
+          {page.published ? "published" : "not yet published"}.
+        </span>
       </span>
       <Link
         href={`/editor/${page.id}`}
@@ -139,6 +158,8 @@ export default async function PreviewPage({
           fontWeight: 600,
           textDecoration: "none",
           fontSize: "0.75rem",
+          flexShrink: 0,
+          whiteSpace: "nowrap",
         }}
       >
         <Pencil style={{ width: "0.75rem", height: "0.75rem" }} />
@@ -151,7 +172,6 @@ export default async function PreviewPage({
     <>
     <PubFontLinks fontKeys={[page.font, page.headingFont]} />
     <PageShell
-      heroGap={hero.gap}
       bgHex={bgHex}
       fontStyle={fontStyle}
       cssVars={cssVars}
@@ -161,47 +181,51 @@ export default async function PreviewPage({
       banner={previewBanner}
       showBranding={showBranding}
       documentTheme
-      paddingTop={page.coverImage ? (overlayHero ? "56px" : "40px") : "72px"}
+      // The sticky preview banner sits above the sticky tab strip
+      style={{ "--pub-sticky-top": `${PREVIEW_BANNER_H}px` } as CSSProperties}
+      heroLayout={page.heroLayout}
+      tabPlacement={page.tabPlacement}
       coverImage={
-        page.coverImage ? (
-          <PubCover
-            src={page.coverImage}
-            coverHeight={page.coverHeight}
-            coverLayout={page.coverLayout}
-            maxWidth={maxWidth}
-            overlayContent={
-              overlayHero ? (
-                <>
-                  {hero.logo}
-                  {hero.eyebrow}
-                  {hero.title}
-                  {hero.subtitle}
-                </>
-              ) : undefined
-            }
-          />
+        page.coverImage && !overlayHero ? (
+          <PubCover src={page.coverImage} coverHeight={page.coverHeight} />
         ) : undefined
       }
-      logo={overlayHero ? undefined : hero.logo}
-      eyebrow={overlayHero ? undefined : hero.eyebrow}
-      title={overlayHero ? undefined : hero.title}
-      subtitle={overlayHero ? undefined : hero.subtitle}
-      trailing={<PublishedFormHydrator pageId={page.id} accentColor={accentColor} preview />}
+      overlayCover={
+        page.coverImage && overlayHero
+          ? { src: page.coverImage, coverHeight: page.coverHeight }
+          : undefined
+      }
+      logo={hero.logo}
+      eyebrow={hero.eyebrow}
+      title={hero.title}
+      subtitle={hero.subtitle}
+      rep={rep ? <PubRepCard rep={rep} subject={page.title} /> : undefined}
+      bento={hasSummary ? <PubBento map={initialMap} nowIso={nowIso} /> : undefined}
+      trailing={
+        <>
+          <PublishedFormHydrator pageId={page.id} accentColor={accentColor} preview />
+          {hasSummary && <PubNextBar map={initialMap} nowIso={nowIso} />}
+        </>
+      }
     >
       <TabbedPageView
         tabs={tabs}
         links={links}
         accentColor={accentColor}
         tabPlacement={page.tabPlacement as "top" | "left"}
-      />
-
-      {/* Mutual Action Plan — read-only in preview */}
-      <MapViewer
-        slug={page.slug}
-        accentColor={accentColor}
-        isDark={isDark}
-        initialMap={initialMap}
-        readOnly
+        after={
+          // Mutual Action Plan — read-only in preview
+          <MapViewer
+            // keyed: RSC elements passed as props are checked like list children
+            key="map"
+            slug={page.slug}
+            accentColor={accentColor}
+            isDark={isDark}
+            initialMap={initialMap}
+            nowIso={nowIso}
+            readOnly
+          />
+        }
       />
     </PageShell>
     </>

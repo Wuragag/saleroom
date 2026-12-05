@@ -4,6 +4,7 @@ import { auth } from "@/auth";
 import { checkPageAccess } from "@/lib/team-auth";
 import { AiWorkspace } from "@/components/ai/ai-workspace";
 import { PubFontLinks } from "@/components/pub-font-links";
+import { toPubRep } from "@/components/pub-rep";
 import { ALL_PUB_FONT_KEYS } from "@/lib/pub-fonts";
 
 /**
@@ -39,7 +40,10 @@ export default async function AiWorkspacePage({
 
   const page = await prisma.page.findUnique({
     where: { id },
-    include: { tabs: { orderBy: { order: "asc" } } },
+    include: {
+      tabs: { orderBy: { order: "asc" } },
+      user: { select: { name: true, lastName: true, email: true, avatarUrl: true } },
+    },
   });
   if (!page) redirect("/ai");
   if (page.lockedById !== null && page.lockedById !== session.user.id) {
@@ -47,10 +51,12 @@ export default async function AiWorkspacePage({
   }
 
   // Serialize like /editor/[id]: ISO dates, password hash masked to a flag
-  const { password: _pw, ...pageWithoutPassword } = page;
+  const { password: _pw, user: owner, ...pageWithoutPassword } = page;
   const serialized = {
     ...pageWithoutPassword,
     password: _pw ? "••••••••" : "",
+    // Rep card parity with /p/[slug] (owner name/email/avatar only)
+    rep: toPubRep(owner),
     createdAt: page.createdAt.toISOString(),
     updatedAt: page.updatedAt.toISOString(),
     tabs: page.tabs.map((tab) => ({

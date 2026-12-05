@@ -584,6 +584,34 @@ export function StylePanel({ style, onChange, password, onPasswordChange, passwo
         </div>
       </div>
 
+      {/* Contact card — the page owner's name + email in the hero */}
+      <div>
+        <SectionLabel className="mb-1.5">Contact card</SectionLabel>
+        <div className="flex gap-1">
+          {[
+            { value: true, label: "Show" },
+            { value: false, label: "Hide" },
+          ].map((opt) => (
+            <button
+              key={opt.label}
+              aria-label={`${opt.label} contact card`}
+              aria-pressed={style.showContact === opt.value}
+              onClick={() => onChange({ showContact: opt.value })}
+              className={`flex-1 py-1 text-xs rounded border transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
+                style.showContact === opt.value
+                  ? "border-foreground bg-accent text-accent-foreground"
+                  : "border-border hover:bg-accent/50"
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+        <p className="mt-1 text-3xs text-muted-foreground/70">
+          Shows the page owner&apos;s name and email to buyers.
+        </p>
+      </div>
+
       {/* Tab placement */}
       <div>
         <SectionLabel className="mb-1.5">Tabs</SectionLabel>

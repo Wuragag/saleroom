@@ -4,6 +4,7 @@ import { auth } from "@/auth";
 import { checkPageAccess } from "@/lib/team-auth";
 import { TiptapEditor } from "@/components/editor/tiptap-editor";
 import { PubFontLinks } from "@/components/pub-font-links";
+import { toPubRep } from "@/components/pub-rep";
 import { ALL_PUB_FONT_KEYS } from "@/lib/pub-fonts";
 
 export default async function EditorPage({
@@ -24,6 +25,7 @@ export default async function EditorPage({
     include: {
       tabs: { orderBy: { order: "asc" } },
       lockedBy: { select: { id: true, name: true } },
+      user: { select: { name: true, lastName: true, email: true, avatarUrl: true } },
     },
   });
 
@@ -36,11 +38,13 @@ export default async function EditorPage({
 
   // Serialize dates for client component; strip password hash — client
   // only needs to know whether a password is set (boolean flag).
-  const { password: _pw, ...pageWithoutPassword } = page;
+  const { password: _pw, user: owner, ...pageWithoutPassword } = page;
   const serialized = {
     ...pageWithoutPassword,
     // The editor uses this as a truthy check to show the password UI
     password: _pw ? "••••••••" : "",
+    // Rep card parity with /p/[slug] (owner name/email/avatar only)
+    rep: toPubRep(owner),
     createdAt: page.createdAt.toISOString(),
     updatedAt: page.updatedAt.toISOString(),
     tabs: page.tabs.map((tab) => ({
