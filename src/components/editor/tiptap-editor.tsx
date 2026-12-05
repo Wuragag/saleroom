@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useSession } from "next-auth/react";
 import { useEditor, EditorContent } from "@tiptap/react";
 import type { JSONContent } from "@tiptap/core";
@@ -30,10 +30,13 @@ import type { ComposerOp, ComposerMapItemInput } from "@/types/ai-composer";
 import { DEFAULT_CONTENT } from "@/lib/constants";
 import { findPagePlaceholders } from "@/lib/page-placeholders";
 import { type PageStyle, DEFAULT_PAGE_STYLE, getAccentColor, getFontStyle, getBgHex } from "@/lib/page-styles";
-import { getPubCssVars, getMaxWidth, isDarkBackground, getEditorNodeVars, getCoverHeight } from "@/lib/pub-theme";
+import { getPubCssVars, getMaxWidth, isDarkBackground, getEditorNodeVars, getCoverHeight, PUB_WIDE_WIDTH } from "@/lib/pub-theme";
 import { PageShell, PUB_LOGO_STYLE } from "@/components/page-shell";
 import { PubCover } from "@/components/pub-cover";
-import { buildPageHero, heroLayoutStyles } from "@/components/pub-hero";
+import { heroLayoutStyles } from "@/components/pub-hero";
+import { PubRepCard, toPubRep } from "@/components/pub-rep";
+import { PubBento } from "@/components/pub-bento";
+import { summarizeMap } from "@/lib/map-summary";
 import { EditableHeroText } from "./editable-hero-text";
 import { CoverImageEditor } from "./cover-image-editor";
 import { MapPanel } from "./map-panel";
@@ -625,13 +628,27 @@ export function TiptapEditor({ page, readOnly, lockedByName, isCreator = false, 
     themeDepth: pageStyle.themeDepth,
   });
   const coverHeightPx = getCoverHeight(pageStyle.coverHeight, pageStyle.coverLayout);
-  // Overlay hero parity is exact in read-only mode; while editing, the hero
-  // fields stay in the column so they remain directly editable.
+  // Overlay hero parity is exact in read-only mode; while editing, the cover
+  // keeps its upload controls in a strip above the band and the hero fields
+  // stay on the band so they remain directly editable.
   const overlayHero = Boolean(coverImage) && pageStyle.coverLayout === "overlay" && !!readOnly;
 
   // Hero-layout overrides applied to the editable hero fields (WYSIWYG parity
   // with buildPageHero on the published page).
   const heroLS = heroLayoutStyles(pageStyle.heroLayout);
+
+  // Rep card + bento, derived exactly like /p/[slug] (owner from the route;
+  // the signed-in creator when the page came from the AI workspace).
+  const rep = useMemo(
+    () =>
+      page.rep ??
+      (isCreator && session?.user
+        ? toPubRep({ name: session.user.name, email: session.user.email, avatarUrl: session.user.image })
+        : null),
+    [page.rep, isCreator, session?.user]
+  );
+  const nowIso = useMemo(() => new Date().toISOString(), []);
+  const hasSummary = summarizeMap(mapState.map, new Date(nowIso)) !== null;
 
   const editorCanvas = editor ? (
     <div ref={canvasRef} className="relative">
@@ -769,6 +786,9 @@ export function TiptapEditor({ page, readOnly, lockedByName, isCreator = false, 
         accentColor={accent}
         isDark={isDark}
         maxWidth={maxWidth}
+        motion={false}
+        heroLayout={pageStyle.heroLayout}
+        tabPlacement={pageStyle.tabPlacement}
         style={
           {
             "--page-accent": accent,
@@ -778,54 +798,27 @@ export function TiptapEditor({ page, readOnly, lockedByName, isCreator = false, 
           } as React.CSSProperties
         }
         banner={editingChrome}
+        hasCover={Boolean(coverImage) && !overlayHero}
         coverImage={
           readOnly ? (
-            coverImage ? (
-              <PubCover
-                src={coverImage}
-                coverHeight={pageStyle.coverHeight}
-                coverLayout={pageStyle.coverLayout}
-                maxWidth={maxWidth}
-                overlayContent={
-                  overlayHero
-                    ? (() => {
-                        const hero = buildPageHero({
-                          title,
-                          eyebrow,
-                          subtitle,
-                          logoUrl: pageStyle.logoUrl,
-                          overlay: true,
-                          heroLayout: pageStyle.heroLayout,
-                        });
-                        return (
-                          <>
-                            {hero.logo}
-                            {hero.eyebrow}
-                            {hero.title}
-                            {hero.subtitle}
-                          </>
-                        );
-                      })()
-                    : undefined
-                }
-              />
+            coverImage && !overlayHero ? (
+              <PubCover src={coverImage} coverHeight={pageStyle.coverHeight} />
             ) : undefined
           ) : (
             <CoverImageEditor
               pageId={page.id}
               coverImage={coverImage}
               onCoverImageChange={setCoverImage}
-              maxWidth={maxWidth}
+              maxWidth={PUB_WIDE_WIDTH}
               height={coverHeightPx}
             />
           )
         }
-        // Published pages use 72px without a cover (56px in overlay mode);
-        // when editable, the "Add cover" ghost strip adds ~32px of chrome.
-        paddingTop={coverImage ? (overlayHero ? "56px" : "40px") : readOnly ? "72px" : "40px"}
-        heroGap={heroLS.gap}
+        overlayCover={
+          overlayHero ? { src: coverImage, coverHeight: pageStyle.coverHeight } : undefined
+        }
         logo={
-          !overlayHero && pageStyle.logoUrl ? (
+          pageStyle.logoUrl ? (
             <NextImage
               src={pageStyle.logoUrl}
               alt="Logo"
@@ -836,39 +829,35 @@ export function TiptapEditor({ page, readOnly, lockedByName, isCreator = false, 
           ) : undefined
         }
         eyebrow={
-          overlayHero ? undefined : (
-            <EditableHeroText
-              value={eyebrow}
-              onChange={(v) => handleHeroTextChange("eyebrow", v)}
-              readOnly={readOnly}
-              variant="eyebrow"
-              placeholder="Add an eyebrow label"
-              styleOverride={heroLS.eyebrow}
-            />
-          )
+          <EditableHeroText
+            value={eyebrow}
+            onChange={(v) => handleHeroTextChange("eyebrow", v)}
+            readOnly={readOnly}
+            variant="eyebrow"
+            placeholder="Add an eyebrow label"
+            styleOverride={heroLS.eyebrow}
+          />
         }
         title={
-          overlayHero ? undefined : (
-            <EditableTitle
-              value={title}
-              onChange={setTitle}
-              readOnly={readOnly}
-              styleOverride={heroLS.title}
-            />
-          )
+          <EditableTitle
+            value={title}
+            onChange={setTitle}
+            readOnly={readOnly}
+            styleOverride={heroLS.title}
+          />
         }
         subtitle={
-          overlayHero ? undefined : (
-            <EditableHeroText
-              value={subtitle}
-              onChange={(v) => handleHeroTextChange("subtitle", v)}
-              readOnly={readOnly}
-              variant="subtitle"
-              placeholder="Add a subtitle"
-              styleOverride={heroLS.subtitle}
-            />
-          )
+          <EditableHeroText
+            value={subtitle}
+            onChange={(v) => handleHeroTextChange("subtitle", v)}
+            readOnly={readOnly}
+            variant="subtitle"
+            placeholder="Add a subtitle"
+            styleOverride={heroLS.subtitle}
+          />
         }
+        rep={rep ? <PubRepCard rep={rep} subject={title} /> : undefined}
+        bento={hasSummary ? <PubBento map={mapState.map} nowIso={nowIso} /> : undefined}
         trailing={<SyncedBlockPicker editor={editor} />}
       >
         {pageStyle.tabPlacement === "left" ? (

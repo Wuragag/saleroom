@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { ExternalLink } from "lucide-react";
 import { buildTabAnchors, tabIdForHash } from "@/lib/tab-anchor";
 
@@ -33,8 +33,12 @@ interface Link {
 interface TabbedPageViewProps {
   tabs: PublishedTab[];
   links?: Link[];
+  /** @deprecated Colours come from the --pub-* theme vars; kept for callers. */
   accentColor?: string;
   tabPlacement?: "top" | "left";
+  /** Rendered under the active tab, inside the content column (e.g. the
+   *  Mutual Action Plan), so it lines up with the content in every layout. */
+  after?: ReactNode;
 }
 
 const TAB_FONT = "var(--pub-font-body, var(--font-dm-sans, sans-serif))";
@@ -48,14 +52,15 @@ const TAB_FONT = "var(--pub-font-body, var(--font-dm-sans, sans-serif))";
 export function TabbedPageView({
   tabs,
   links = [],
-  accentColor = "#64748b",
   tabPlacement = "top",
+  after,
 }: TabbedPageViewProps) {
   const [activeTabId, setActiveTabId] = useState(tabs[0]?.id ?? "");
   // Key changes on tab switch to trigger CSS fade animation
   const [contentKey, setContentKey] = useState(0);
   const anchors = useMemo(() => buildTabAnchors(tabs), [tabs]);
   const tabButtons = useRef(new Map<string, HTMLButtonElement>());
+  const scrollerRef = useRef<HTMLDivElement>(null);
 
   const activeTab = tabs.find((t) => t.id === activeTabId) ?? tabs[0];
   const showTabs = tabs.length > 1;
@@ -83,6 +88,20 @@ export function TabbedPageView({
     notifyTracker(tab);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Keep the active pill visible in the horizontally scrolling strip
+  // (phones). Only scrollLeft moves — never the page.
+  useEffect(() => {
+    const scroller = scrollerRef.current;
+    const btn = tabButtons.current.get(activeTabId);
+    if (!scroller || !btn || scroller.scrollWidth <= scroller.clientWidth) return;
+    if (!scroller.contains(btn)) return;
+    const pad = 24;
+    const box = scroller.getBoundingClientRect();
+    const r = btn.getBoundingClientRect();
+    if (r.left - pad < box.left) scroller.scrollLeft -= box.left - r.left + pad;
+    else if (r.right + pad > box.right) scroller.scrollLeft += r.right - box.right + pad;
+  }, [activeTabId]);
 
   const handleTabChange = (tabId: string) => {
     if (tabId === activeTabId) return;
@@ -164,95 +183,76 @@ export function TabbedPageView({
     </div>
   ) : null;
 
-  /** External links row — reused in both layouts */
-  const linksRow = (
-    <div className="flex items-center gap-4 flex-wrap">
-      {links.map((link) => (
-        <a
-          key={link.id}
-          href={sanitizeUrl(link.url)}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="flex items-center gap-1.5 text-sm font-medium transition-all"
-          style={{ color: accentColor, fontFamily: TAB_FONT }}
+  /** External links — reused in every layout */
+  const linkItems = (className: string) =>
+    links.map((link) => (
+      <a
+        key={link.id}
+        href={sanitizeUrl(link.url)}
+        target="_blank"
+        rel="noopener noreferrer"
+        className={className}
+        style={{ fontFamily: TAB_FONT }}
+      >
+        <ExternalLink aria-hidden="true" />
+        <span>{link.label}</span>
+      </a>
+    ));
+
+  /** Pill tabs (WAI-ARIA tablist). */
+  const tabList = (orientation: "horizontal" | "vertical", className: string) => (
+    <div
+      className={`pub-tab-bar ${className}`}
+      role="tablist"
+      aria-label="Page sections"
+      aria-orientation={orientation}
+    >
+      {tabs.map((tab, index) => (
+        <button
+          key={tab.id}
+          type="button"
+          {...tabProps(tab, index)}
+          className="pub-nav-tab"
+          style={{ fontFamily: TAB_FONT }}
         >
-          <ExternalLink className="h-3.5 w-3.5 opacity-60 flex-shrink-0" />
-          {link.label}
-        </a>
+          <span>{tab.name}</span>
+        </button>
       ))}
+    </div>
+  );
+
+  /** Sticky, horizontally scrollable pill strip. With the left placement the
+   *  same element is restyled into a sticky vertical rail on wider screens
+   *  (globals.css), so there is only ever one tablist. */
+  const strip = (orientation: "horizontal" | "vertical") => (
+    <div className="pub-tabstrip">
+      <div className="pub-nav-scroll" ref={scrollerRef}>
+        {tabList(orientation, "pub-nav")}
+        {hasLinks && <div className="pub-nav-links">{linkItems("pub-nav-link")}</div>}
+      </div>
     </div>
   );
 
   /* ── No tabs (single section) ── */
   if (!showTabs) {
     return (
-      <div>
-        {hasLinks && <div className="mb-8">{linksRow}</div>}
+      <div className="pub-tabs" data-placement="single">
+        {hasLinks && <div className="pub-links-row">{linkItems("pub-nav-link")}</div>}
         {panel}
+        {after}
       </div>
     );
   }
 
   /* ── Left placement ── */
-  /* Desktop: sticky sidebar rail. Mobile: the rail collapses into a
-     horizontally scrollable pill row above the content. */
+  /* Desktop: sticky rail. Phones: the same sticky pill strip as top. */
   if (tabPlacement === "left") {
     return (
-      <div className="flex flex-col md:flex-row gap-6 md:gap-10">
-        {/* Tab rail */}
-        <nav className="w-full md:w-44 md:flex-shrink-0 md:pt-0.5" aria-label="Page sections">
-          <div
-            className="pub-tab-bar md:sticky md:top-10 flex flex-row md:flex-col gap-1.5 md:gap-0.5 overflow-x-auto md:overflow-visible -mx-6 px-6 md:mx-0 md:px-0 pb-1 md:pb-0"
-            role="tablist"
-          >
-            {tabs.map((tab, index) => {
-              const isActive = tab.id === activeTab?.id;
-              return (
-                <button
-                  key={tab.id}
-                  {...tabProps(tab, index)}
-                  className="text-left px-3 py-2.5 text-sm rounded-lg transition-all flex-shrink-0 whitespace-nowrap md:whitespace-normal md:w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                  style={{
-                    fontFamily: TAB_FONT,
-                    fontWeight: isActive ? 600 : 500,
-                    color: isActive
-                      ? "var(--pub-heading-color)"
-                      : "var(--pub-body-color)",
-                    background: isActive ? "var(--pub-surface)" : "transparent",
-                  }}
-                >
-                  {tab.name}
-                </button>
-              );
-            })}
-
-            {hasLinks && (
-              <div
-                className="hidden md:flex mt-4 pt-4 flex-col gap-0.5"
-                style={{ borderTop: "1px solid var(--pub-divider)" }}
-              >
-                {links.map((link) => (
-                  <a
-                    key={link.id}
-                    href={sanitizeUrl(link.url)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex items-center gap-1.5 px-3 py-2 text-sm font-medium rounded-lg transition-colors"
-                    style={{ color: accentColor, fontFamily: TAB_FONT }}
-                  >
-                    <ExternalLink className="h-3.5 w-3.5 opacity-60 flex-shrink-0" />
-                    <span className="truncate">{link.label}</span>
-                  </a>
-                ))}
-              </div>
-            )}
-          </div>
-        </nav>
-
-        {/* Content */}
-        <div className="flex-1 min-w-0">
-          {hasLinks && <div className="mb-6 md:hidden">{linksRow}</div>}
+      <div className="pub-tabs" data-placement="left">
+        {strip("vertical")}
+        <div className="pub-tabs-main">
           {panel}
+          {after}
         </div>
       </div>
     );
@@ -260,75 +260,10 @@ export function TabbedPageView({
 
   /* ── Top placement (default) ── */
   return (
-    <div>
-      {/* Sticky tab bar */}
-      <div
-        className="sticky top-0 z-40 -mx-6 px-6 mb-10"
-        style={{
-          background: "var(--pub-tab-bg)",
-          backdropFilter: "blur(14px)",
-          WebkitBackdropFilter: "blur(14px)",
-          borderBottom: "1px solid var(--pub-divider)",
-        }}
-      >
-        <div
-          className="pub-tab-bar flex items-center gap-0 overflow-x-auto"
-          role="tablist"
-          aria-label="Page sections"
-        >
-          {tabs.map((tab, index) => {
-            const isActive = tab.id === activeTab?.id;
-            return (
-              <button
-                key={tab.id}
-                {...tabProps(tab, index)}
-                className="relative flex-shrink-0 px-1 mr-6 py-4 text-[0.9375rem] transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                style={{
-                  fontFamily: TAB_FONT,
-                  fontWeight: isActive ? 600 : 500,
-                  color: isActive
-                    ? "var(--pub-heading-color)"
-                    : "var(--pub-body-color)",
-                }}
-              >
-                <span className="relative z-10">{tab.name}</span>
-                {/* Prominent active underline (overlaps the bar hairline) */}
-                {isActive && (
-                  <span
-                    className="absolute -bottom-px left-0 right-0 h-[2px] rounded-full"
-                    style={{ background: "var(--pub-heading-color)" }}
-                    aria-hidden="true"
-                  />
-                )}
-              </button>
-            );
-          })}
-
-          {/* Links to the right */}
-          {hasLinks && (
-            <div
-              className="flex items-center gap-3 ml-auto pl-4 flex-shrink-0"
-              style={{ borderLeft: "1px solid var(--pub-divider)" }}
-            >
-              {links.map((link) => (
-                <a
-                  key={link.id}
-                  href={sanitizeUrl(link.url)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex items-center gap-1.5 py-3.5 text-sm font-medium transition-colors whitespace-nowrap"
-                  style={{ color: accentColor, fontFamily: TAB_FONT }}
-                >
-                  <ExternalLink className="h-3.5 w-3.5 opacity-60" />
-                  {link.label}
-                </a>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
-
+    <div className="pub-tabs" data-placement="top">
+      {strip("horizontal")}
       {panel}
+      {after}
     </div>
   );
 }

@@ -10,6 +10,10 @@ import { getPubCssVars, getMaxWidth, isDarkBackground } from "@/lib/pub-theme";
 import { PageShell } from "@/components/page-shell";
 import { PubCover } from "@/components/pub-cover";
 import { buildPageHero } from "@/components/pub-hero";
+import { PubRepCard, toPubRep } from "@/components/pub-rep";
+import { PubBento } from "@/components/pub-bento";
+import { PubNextBar } from "@/components/pub-next-bar";
+import { summarizeMap } from "@/lib/map-summary";
 import { AnalyticsTracker } from "@/components/analytics-tracker";
 import { PublishedFormHydrator } from "@/components/published-form";
 import { BuyerPrivacyNotice } from "@/components/buyer-privacy-notice";
@@ -35,7 +39,11 @@ export const revalidate = 60;
 const getPublishedPage = cache((slug: string) =>
   prisma.page.findFirst({
     where: { slug, published: true },
-    include: { tabs: { orderBy: { order: "asc" } } },
+    include: {
+      tabs: { orderBy: { order: "asc" } },
+      // The rep card ("Your contact") shows the page owner.
+      user: { select: { name: true, lastName: true, email: true, avatarUrl: true } },
+    },
   })
 );
 
@@ -203,22 +211,27 @@ export default async function PublishedPage({
     showBranding = !(kit?.hideBranding && PLAN_LIMITS[plan].hideBranding);
   }
 
-  // Hero elements — rendered on the cover in overlay layout, in the column otherwise
+  // Hero elements — on the brand band, or on the cover in overlay layout
   const overlayHero = Boolean(page.coverImage) && page.coverLayout === "overlay";
   const hero = buildPageHero({
     title: page.title,
     eyebrow: page.eyebrow,
     subtitle: page.subtitle,
     logoUrl: page.logoUrl,
-    overlay: overlayHero,
     heroLayout: page.heroLayout,
   });
+  const rep = toPubRep(page.user);
+
+  // Deal-at-a-glance: derived from the plan server-side (same "now" is
+  // handed to the client components so hydration matches).
+  const initialMap = serializeMap(mapRecord);
+  const nowIso = new Date().toISOString();
+  const hasSummary = summarizeMap(initialMap, new Date(nowIso)) !== null;
 
   return (
     <>
     <PubFontLinks fontKeys={[page.font, page.headingFont]} />
     <PageShell
-      heroGap={hero.gap}
       bgHex={bgHex}
       fontStyle={fontStyle}
       cssVars={cssVars}
@@ -227,94 +240,34 @@ export default async function PublishedPage({
       maxWidth={maxWidth}
       showBranding={showBranding}
       documentTheme
-      paddingTop={page.coverImage ? (overlayHero ? "56px" : "40px") : "72px"}
+      heroLayout={page.heroLayout}
+      tabPlacement={page.tabPlacement}
       coverImage={
-        page.coverImage ? (
-          <PubCover
-            src={page.coverImage}
-            coverHeight={page.coverHeight}
-            coverLayout={page.coverLayout}
-            maxWidth={maxWidth}
-            overlayContent={
-              overlayHero ? (
-                <>
-                  {hero.logo}
-                  {hero.eyebrow}
-                  {hero.title}
-                  {hero.subtitle}
-                </>
-              ) : undefined
-            }
-          />
+        page.coverImage && !overlayHero ? (
+          <PubCover src={page.coverImage} coverHeight={page.coverHeight} />
         ) : undefined
       }
-      header={
+      overlayCover={
+        page.coverImage && overlayHero
+          ? { src: page.coverImage, coverHeight: page.coverHeight }
+          : undefined
+      }
+      personalization={
         personName ? (
-          <header
-            className="pub-header relative z-20 w-full"
-            style={{
-              borderBottom: "1px solid var(--pub-header-border)",
-              background: isDark ? "rgba(10,10,15,0.55)" : "rgba(255,255,255,0.65)",
-              backdropFilter: "blur(14px)",
-              WebkitBackdropFilter: "blur(14px)",
-            }}
-          >
-            <div
-              className="mx-auto px-6 h-11 flex items-center justify-end"
-              style={{ maxWidth }}
-            >
-              <span
-                className="sr-mask text-xs font-semibold px-3 py-1 rounded-full"
-                style={{
-                  fontFamily: "var(--pub-font-heading, var(--pub-font-body, sans-serif))",
-                  background: `${accentColor}1a`,
-                  color: accentColor,
-                  border: `1px solid ${accentColor}38`,
-                }}
-              >
-                Made for {personName}{personCompany ? ` · ${personCompany}` : ""}
-              </span>
-            </div>
-          </header>
+          <p className="pub-hero-chip" style={{ margin: 0 }}>
+            <span className="sr-mask">
+              Prepared for <strong>{personName}</strong>
+              {personCompany ? ` · ${personCompany}` : ""}
+            </span>
+          </p>
         ) : undefined
       }
-      intro={
-        personName ? (
-          <div
-            className="mb-14"
-            style={{ paddingBottom: "48px", borderBottom: "1px solid var(--pub-divider)" }}
-          >
-            <p
-              className="pub-title sr-mask"
-              style={{
-                fontFamily: "var(--pub-font-body, inherit)",
-                fontSize: "clamp(1.875rem, 4.5vw, 2.75rem)",
-                fontWeight: 800,
-                letterSpacing: "-0.03em",
-                lineHeight: 1.1,
-                color: "var(--pub-heading-color)",
-                margin: "0 0 0.625rem",
-              }}
-            >
-              Hi {personName} 👋
-            </p>
-            <p
-              style={{
-                color: "var(--pub-body-color)",
-                fontSize: "1.0625rem",
-                margin: 0,
-                lineHeight: 1.75,
-              }}
-            >
-              This page was put together just for you.
-            </p>
-          </div>
-        ) : undefined
-      }
-      logo={overlayHero ? undefined : hero.logo}
-      eyebrow={overlayHero ? undefined : hero.eyebrow}
-      title={overlayHero ? undefined : hero.title}
-      subtitle={overlayHero ? undefined : hero.subtitle}
+      logo={hero.logo}
+      eyebrow={hero.eyebrow}
+      title={hero.title}
+      subtitle={hero.subtitle}
+      rep={rep ? <PubRepCard rep={rep} subject={page.title} /> : undefined}
+      bento={hasSummary ? <PubBento map={initialMap} nowIso={nowIso} /> : undefined}
       trailing={
         <>
           <AnalyticsTracker pageId={page.id} />
@@ -327,23 +280,27 @@ export default async function PublishedPage({
           />
           <PublishedFormHydrator pageId={page.id} accentColor={accentColor} />
           <BuyerPrivacyNotice pageId={page.id} recordingEnabled={page.recordingEnabled} accentColor={accentColor} />
+          {hasSummary && <PubNextBar map={initialMap} nowIso={nowIso} />}
         </>
       }
     >
-      {/* Tabs + content */}
+      {/* Tabs + content; the Mutual Action Plan sits in the content column
+          (server-rendered, buyer items toggle live) */}
       <TabbedPageView
         tabs={tabs}
         links={links}
         accentColor={accentColor}
         tabPlacement={page.tabPlacement as "top" | "left"}
-      />
-
-      {/* Mutual Action Plan — server-rendered, buyer items toggle live */}
-      <MapViewer
-        slug={slug}
-        accentColor={accentColor}
-        isDark={isDark}
-        initialMap={serializeMap(mapRecord)}
+        after={
+          <MapViewer
+            // keyed: RSC elements passed as props are checked like list children
+            key="map"
+            slug={slug}
+            accentColor={accentColor}
+            isDark={isDark}
+            initialMap={initialMap}
+          />
+        }
       />
     </PageShell>
     </>

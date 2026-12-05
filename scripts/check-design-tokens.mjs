@@ -26,8 +26,10 @@ const ALLOW = [
   "src/lib/page-styles.ts", // per-page brand preset data (buyer-facing branding)
   "src/lib/pub-theme.ts", // published-page theme CSS vars (buyer-facing, like page-styles.ts)
   "src/lib/pub-color.ts", // pure color math deriving the buyer-facing ramp from user brand hex
+  "src/lib/pub-room-color.ts", // deal-room hero band / status colours derived from user brand hex
   "src/lib/pub-nodes.ts", // server-side published-page node HTML (buyer-facing, --pub-* fallbacks)
   "src/lib/__tests__/pub-color.test.ts", // color-math test fixtures are hex by nature
+  "src/lib/__tests__/pub-room-color.test.ts", // hero-band contrast fixtures are hex by nature
   "src/lib/__tests__/brand-kit.test.ts", // brand-kit test fixtures are hex by nature
   "src/lib/__tests__/page-style-validation.test.ts", // accent-validation fixtures are hex by nature
   "src/lib/__tests__/ai-output-safety.test.ts", // CSS-color sanitizer fixtures are hex by nature
