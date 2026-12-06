@@ -4,15 +4,15 @@
  * Everything listed here is built and documented in docs/FEATURES.md. What
  * isn't built (CRM sync, a Slack app, webhooks, SSO) is listed on the landing
  * page under "Not on this form", never implied here.
+ *
+ * Screens come from SHOTS (./shots.ts): seller-side screens print as the
+ * carbon copy, and each has a phone-width capture for small screens.
  */
 
-export interface FeatureImage {
-  src: string
-  width: number
-  height: number
+import { SHOTS, type ShotImage } from "./shots"
+
+export interface FeatureImage extends ShotImage {
   alt: string
-  /** Show as the seller's carbon copy. */
-  carbon?: boolean
 }
 
 export interface Feature {
@@ -24,18 +24,18 @@ export interface Feature {
   detailHeading: string
   detailBody: string[]
   highlights: string[]
-  image: FeatureImage
+  /** The figure: a screenshot, or the connector transcript when there is no screen to show. */
+  image?: FeatureImage
   caption: string
 }
 
 const IMG = {
-  editor: { src: "/marketing/editor.webp", width: 2400, height: 1500, alt: "The Dealbeam editor with the Northwind proposal open: toolbar, Add Element button, the page title and the tab bar with Overview, Pricing, Security, Timeline and Next steps." },
-  buyer: { src: "/marketing/buyer-desktop.webp", width: 2400, height: 1500, alt: "The published Northwind proposal on the seller's brand, with the Pricing tab open." },
-  analytics: { src: "/marketing/seller-visitors.webp", width: 2352, height: 1900, alt: "Buyer analytics for the Northwind proposal: per-tab engagement, five visitors and Maya Chen's per-tab breakdown and sessions.", carbon: true },
-  timeline: { src: "/marketing/seller-timeline.webp", width: 2352, height: 1810, alt: "The activity timeline for the Northwind proposal: completed plan items, return visits, tab views, a file download and a call-to-action click, grouped by day and by person.", carbon: true },
-  deal: { src: "/marketing/deal-committee.webp", width: 2400, height: 1154, alt: "The Northwind deal: AI deal brief, the linked page, the action plan and the buying committee." },
-  pipeline: { src: "/marketing/pipeline.webp", width: 2400, height: 1267, alt: "The deals pipeline: New, Qualified, Proposal, Negotiation and Won columns with deal cards showing value, intent and time in stage." },
-  dashboard: { src: "/marketing/dashboard.webp", width: 2400, height: 1500, alt: "The Dealbeam dashboard: page cards with views and time, and a recent-activity feed of buyer actions." },
+  editor: { ...SHOTS.editor, alt: "The Dealbeam editor with the Northwind proposal open: the toolbar with Design, AI Edit, Preview and Share, the page's brand band with the contact card and the next-step tiles, and the tab bar with Overview, Pricing, Security, Timeline and Next steps." },
+  buyer: { ...SHOTS.buyer, alt: "The published Northwind proposal on the seller's brand: a green band with the title, a contact card for Ana Ortega, tiles for the next step, plan progress and target close, and the tab bar." },
+  analytics: { ...SHOTS.visitors, alt: "Buyer analytics for the Northwind proposal: per-tab engagement, five visitors and Maya Chen's per-tab breakdown and sessions." },
+  timeline: { ...SHOTS.timeline, alt: "The activity timeline for the Northwind proposal: completed plan items, return visits, tab views, a file download and a call-to-action click, grouped by day and by person." },
+  deal: { ...SHOTS.deal, alt: "The Northwind deal: AI deal brief, the linked page, the action plan and the buying committee." },
+  pipeline: { ...SHOTS.pipeline, alt: "The deals pipeline: New, Qualified, Proposal, Negotiation and Won columns with deal cards showing value, intent and time in stage." },
 } satisfies Record<string, FeatureImage>
 
 export const FEATURES: Feature[] = [
@@ -162,8 +162,7 @@ export const FEATURES: Feature[] = [
       "Same access rules as the app",
       "New recipients need your confirmation",
     ],
-    image: IMG.dashboard,
-    caption: "Pages made by an assistant land on the same dashboard.",
+    caption: "A connector session. Each arrow is a tool the assistant called.",
   },
   {
     slug: "collaboration",

@@ -13,7 +13,7 @@ import Link from "next/link"
 import JsonLd from "@/components/marketing/JsonLd"
 import CopySheets from "@/components/marketing/CopySheets"
 import VisitReceipt from "@/components/marketing/VisitReceipt"
-import { FormBar, PartLabel, PlanTable, QuestionList, Shot } from "@/components/marketing/shared"
+import { FormBar, PartLabel, PlanTable, QuestionList, Shot, Transcript } from "@/components/marketing/shared"
 import {
   ALERT_CHANNELS,
   ALERTS,
@@ -24,13 +24,13 @@ import {
   HERO,
   INTENT_ROWS,
   LANDING_FAQ,
-  MCP_TRANSCRIPT,
   NOT_BUILT,
   SCORE_FOOTNOTE,
   SCORE_ROWS,
   WAYS_IN,
 } from "@/data/marketing/landing"
 import { PRICING_TIERS } from "@/data/marketing/pricing"
+import { SHOTS } from "@/data/marketing/shots"
 import { faqJsonLd, softwareApplicationJsonLd } from "@/lib/seo"
 
 export const metadata: Metadata = {
@@ -59,7 +59,7 @@ export default function MarketingPage() {
           </h1>
           <div className="mk-hero-body">
             <p className="mk-lead">{HERO.lead}</p>
-            <div className="mk-hero-cta">
+            <div className="mk-cta">
               <Link href={HERO.cta.href} className="mk-btn">{HERO.cta.label}</Link>
               <ul className="mk-terms">{HERO.terms.map((t) => <li key={t}>{t}</li>)}</ul>
             </div>
@@ -73,13 +73,13 @@ export default function MarketingPage() {
         <div className="mk-container">
           <PartLabel n={1}>The buyer&apos;s copy</PartLabel>
           <div className="mk-part-intro">
-            <h2 id="p1-title" className="mk-h2">It opens like a web page, because it is one.</h2>
+            <h2 id="p1-title" className="mk-h2">It opens like a web&nbsp;page, because it is one.</h2>
             <p className="mk-body">
               Your buyer gets one link on your brand. No attachment to download, no portal to sign up for, nothing that
               goes out of date in someone&apos;s inbox. Edit the page and every reader sees the current version.
             </p>
           </div>
-          <div className="mk-split wide-left">
+          <div className="mk-split wide-left stretch">
             <dl className="mk-fields">
               {BUYER_FIELDS.map((f, i) => (
                 <div key={f.label} className={`mk-field${i === BUYER_FIELDS.length - 1 ? " full" : ""}`}>
@@ -91,12 +91,10 @@ export default function MarketingPage() {
             <Shot
               phone
               fig="1"
-              src="/marketing/buyer-mobile.webp"
-              width={780}
-              height={1688}
+              image={SHOTS.buyerPhone}
               sizes="340px"
-              alt="The Northwind proposal on a phone: the Next steps tab with the mutual action plan, Path to signature, 3 of 6 steps done."
-              caption="The Next steps tab on a phone, with the action plan both sides tick off."
+              alt="The Northwind proposal on a phone: the seller's green band with the title, a contact card for Ana Ortega with an Email button, the next step (IT security review, due Dec 9), plan progress at 50% and the target close date."
+              caption="The top of the page on a phone: who to contact, the next step, and how far the plan has got."
             />
           </div>
         </div>
@@ -116,18 +114,15 @@ export default function MarketingPage() {
           </div>
 
           <Shot
-            carbon
             fig="2"
-            src="/marketing/seller-visitors.webp"
-            width={2352}
-            height={1900}
+            image={SHOTS.visitors}
             alt="Dealbeam buyer analytics for the Northwind page: section engagement per tab, a summary of 5 visitors, 2 returning, 1 high intent, and a visitor table with Maya Chen expanded to show her per-tab reading and three sessions."
             caption="The Northwind proposal, nine days after it was sent. Maya Chen's row is open."
           />
 
-          <div className="mk-split" style={{ marginTop: 64 }}>
+          <div className="mk-split mk-mt-7">
             <div>
-              <h3 className="mk-h3" style={{ marginBottom: 14 }}>What counts as reading</h3>
+              <h3 className="mk-h3 mk-mb-4">What counts as reading</h3>
               <ol className="mk-rules">
                 {COUNTING_RULES.map((r) => (
                   <li key={r.title}><strong>{r.title}</strong><span>{r.body}</span></li>
@@ -145,7 +140,7 @@ export default function MarketingPage() {
                 </tbody>
               </table>
               <p className="mk-footnote">{SCORE_FOOTNOTE}</p>
-              <table className="mk-ledger" style={{ marginTop: 36 }}>
+              <table className="mk-ledger mk-mt-6">
                 <caption>What the label means</caption>
                 <tbody>
                   {INTENT_ROWS.map((r) => (
@@ -156,17 +151,15 @@ export default function MarketingPage() {
             </div>
           </div>
 
-          <div className="mk-split wide-right" style={{ marginTop: 72 }}>
-            <div>
-              <h3 className="mk-h3">What reaches you without opening the app</h3>
-              <p className="mk-body" style={{ marginTop: 12 }}>{ALERT_CHANNELS}</p>
-            </div>
-            <dl className="mk-rows">
-              {ALERTS.map((a) => (
-                <div key={a.when}><dt>{a.when}</dt><dd>{a.what}</dd></div>
-              ))}
-            </dl>
+          <div className="mk-part-intro sub mk-mt-7">
+            <h3 className="mk-h3">What reaches you without opening the app</h3>
+            <p className="mk-body">{ALERT_CHANNELS}</p>
           </div>
+          <dl className="mk-rows two-up">
+            {ALERTS.map((a) => (
+              <div key={a.when}><dt>{a.when}</dt><dd>{a.what}</dd></div>
+            ))}
+          </dl>
         </div>
       </section>
 
@@ -180,10 +173,11 @@ export default function MarketingPage() {
           </div>
           <Shot
             fig="3"
-            {...DEAL.image}
+            image={DEAL.image}
+            alt={DEAL.imageAlt}
             caption="The Northwind deal: four of four stakeholders engaged, three of six plan steps done."
           />
-          <div className="mk-split" style={{ marginTop: 40 }}>
+          <div className="mk-split mk-mt-6">
             <p className="mk-body">{DEAL.body[1]}</p>
             <p className="mk-body">{DEAL.limits}</p>
           </div>
@@ -210,25 +204,14 @@ export default function MarketingPage() {
           <div className="mk-split wide-right">
             <div>
               <h3 className="mk-h3">From a chat with your assistant</h3>
-              <p className="mk-body" style={{ marginTop: 12 }}>
+              <p className="mk-body mk-mt-3">
                 Dealbeam runs an MCP server with its own sign-in, so it installs as a connector in claude.ai and ChatGPT,
                 or with a personal key in Claude Code and Cursor. The assistant can read and write what you can, and no
                 more. It can&apos;t delete, change billing or set passwords, and it can&apos;t email someone new until you
                 say yes.
               </p>
             </div>
-            <figure className="mk-transcript">
-              <div className="mk-transcript-head">Claude, with the Dealbeam connector <span>tool calls shown</span></div>
-              <ol>
-                {MCP_TRANSCRIPT.map((line, i) =>
-                  line.who === "tool" ? (
-                    <li key={i} className="tool"><span>{line.name}</span><i>{line.note}</i></li>
-                  ) : (
-                    <li key={i} className={line.who}>{line.text}</li>
-                  ),
-                )}
-              </ol>
-            </figure>
+            <Transcript />
           </div>
         </div>
       </section>
@@ -268,23 +251,23 @@ export default function MarketingPage() {
       <section id="questions" data-part="7. Questions" className="mk-part" aria-labelledby="p7-title">
         <div className="mk-container">
           <PartLabel n={7}>Questions</PartLabel>
-          <h2 id="p7-title" className="mk-h2" style={{ marginBottom: 40 }}>Asked before you buy.</h2>
+          <h2 id="p7-title" className="mk-h2 mk-mb-6">Asked before you buy.</h2>
           <QuestionList entries={LANDING_FAQ} />
         </div>
       </section>
 
-      {/* ── Close: sign here + the visit receipt ─────────────────────── */}
+      {/* ── Close: the last call to action + the visit receipt ─────────────────────── */}
       <section className="mk-part" aria-labelledby="close-title">
         <div className="mk-container">
           <div className="mk-close">
             <div>
               <h2 id="close-title" className="mk-h1">Send the next proposal as a page.</h2>
-              <p className="mk-lead" style={{ marginTop: 20 }}>
+              <p className="mk-lead mk-mt-5">
                 The Free plan has no time limit. Your buyer will never be asked to sign up for anything.
               </p>
-              <div className="mk-sign">
-                <div className="mk-sign-line"><span className="mk-sign-x" aria-hidden>×</span></div>
-                <Link href="/auth/signup" className="mk-btn">Make a page, free</Link>
+              <div className="mk-cta mk-mt-6">
+                <Link href={HERO.cta.href} className="mk-btn">{HERO.cta.label}</Link>
+                <ul className="mk-terms">{HERO.terms.map((t) => <li key={t}>{t}</li>)}</ul>
               </div>
             </div>
             <VisitReceipt />

@@ -46,7 +46,7 @@ export default function Navbar() {
             <Link href="/auth/signup" className="mk-btn small">Start free</Link>
             <button
               type="button"
-              className="mk-menu-btn"
+              className="mk-btn small ghost mk-menu-btn"
               aria-expanded={open}
               aria-controls={menuId}
               onClick={() => setOpen((o) => !o)}

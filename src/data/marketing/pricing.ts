@@ -26,20 +26,21 @@ export const PRICING_TIERS: PricingTier[] = [
 
 /**
  * The plan table, one row per limit. `values` are in PRICING_TIERS order
- * (Free, Pro, Team). Pinned to PLAN_LIMITS by marketing-claims.test.ts.
+ * (Free, Pro, Team); `short` is the label on phones, where the table keeps
+ * all three plans side by side. Pinned to PLAN_LIMITS by marketing-claims.test.ts.
  */
-export const PRICING_ROWS: { label: string; values: [string, string, string] }[] = [
+export const PRICING_ROWS: { label: string; short?: string; values: [string, string, string] }[] = [
   { label: "Deal pages", values: ["1", "Unlimited", "Unlimited"] },
   { label: "Tabs per page", values: ["3", "Unlimited", "Unlimited"] },
-  { label: "People in the workspace", values: ["1", "3", "Unlimited"] },
-  { label: "Open deals in the pipeline", values: ["5", "Unlimited", "Unlimited"] },
-  { label: "AI credits each month", values: ["20", "300", "1,000"] },
+  { label: "People in the workspace", short: "People", values: ["1", "3", "Unlimited"] },
+  { label: "Open deals in the pipeline", short: "Open deals", values: ["5", "Unlimited", "Unlimited"] },
+  { label: "AI credits each month", short: "AI credits a month", values: ["20", "300", "1,000"] },
   { label: "Synced blocks", values: ["None", "20", "Unlimited"] },
-  { label: "Password-protected pages", values: ["No", "Yes", "Yes"] },
-  { label: "Remove the Dealbeam badge", values: ["No", "Yes", "Yes"] },
-  { label: "Buyer analytics, alerts and digest", values: ["Yes", "Yes", "Yes"] },
-  { label: "Email gates and personal links", values: ["Yes", "Yes", "Yes"] },
-  { label: "Claude and ChatGPT connector", values: ["Yes", "Yes", "Yes"] },
+  { label: "Password-protected pages", short: "Password pages", values: ["No", "Yes", "Yes"] },
+  { label: "Remove the Dealbeam badge", short: "Badge removed", values: ["No", "Yes", "Yes"] },
+  { label: "Buyer analytics, alerts and digest", short: "Analytics and alerts", values: ["Yes", "Yes", "Yes"] },
+  { label: "Email gates and personal links", short: "Gates, personal links", values: ["Yes", "Yes", "Yes"] },
+  { label: "Claude and ChatGPT connector", short: "Claude, ChatGPT", values: ["Yes", "Yes", "Yes"] },
 ]
 
 /**

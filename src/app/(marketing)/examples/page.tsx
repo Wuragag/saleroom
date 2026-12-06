@@ -17,6 +17,7 @@ export default function ExamplesPage() {
     <>
       <PageHero
         formNo="Templates"
+        purpose="Schedule of pages to start from"
         heading="Eight pages to start from."
         subtitle="Each one ships with the tabs a buyer expects and placeholders where your facts go. The publish check stops you sending one with a placeholder left in. Save your own pages as team templates."
         crumbs={[{ name: "Home", path: "/" }, { name: "Templates", path: "/examples" }]}
@@ -31,7 +32,7 @@ export default function ExamplesPage() {
                   <span className="n">{String(i + 1).padStart(2, "0")}</span>
                   <div>
                     <h2 className="mk-h3">{t.title}</h2>
-                    <p className="mk-small" style={{ marginTop: 6 }}>{t.kind}</p>
+                    <p className="mk-small">{t.kind}</p>
                   </div>
                   <div className="desc">
                     <p>{t.use}</p>

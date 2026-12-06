@@ -47,7 +47,7 @@ export default function Footer() {
         <div className="mk-footer-cols">
           <div className="mk-footer-col brand">
             <Link href="/" className="mk-brand">{APP_NAME}</Link>
-            <p className="mk-small" style={{ maxWidth: 300, marginTop: 6 }}>
+            <p className="mk-small">
               Deal pages in two copies. One goes to the buyer, one stays with you.
             </p>
           </div>

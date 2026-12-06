@@ -2,7 +2,7 @@ import type { Metadata } from "next"
 import { notFound } from "next/navigation"
 import Link from "next/link"
 import { FEATURES } from "@/data/marketing/features"
-import { Closing, PageHero, Shot } from "@/components/marketing/shared"
+import { Closing, PageHero, Shot, Transcript } from "@/components/marketing/shared"
 import { pageTitle } from "@/lib/seo"
 
 export function generateStaticParams() {
@@ -32,7 +32,7 @@ export default async function FeatureDetailPage({ params }: { params: Promise<{ 
   return (
     <>
       <PageHero
-        formNo={`Feature ${String(index + 1).padStart(2, "0")}`}
+        formNo={`Feature ${index + 1} of ${FEATURES.length}`}
         heading={feature.detailHeading}
         subtitle={feature.description}
         crumbs={[
@@ -40,24 +40,21 @@ export default async function FeatureDetailPage({ params }: { params: Promise<{ 
           { name: "Features", path: "/features" },
           { name: feature.title, path: `/features/${feature.slug}` },
         ]}
-        note={feature.title}
       />
       <section className="mk-page-body" aria-labelledby="detail-title">
         <div className="mk-container">
-          <Shot
-            {...feature.image}
-            carbon={feature.image.carbon}
-            fig="1"
-            caption={feature.caption}
-            priority
-          />
+          {feature.image ? (
+            <Shot image={feature.image} alt={feature.image.alt} fig="1" caption={feature.caption} priority />
+          ) : (
+            <Transcript fig="1" caption={feature.caption} />
+          )}
           <div className="mk-detail">
             <div>
-              <h2 id="detail-title" className="mk-h3" style={{ marginBottom: 16 }}>How it works</h2>
-              {feature.detailBody.map((p) => <p key={p} className="mk-body" style={{ marginBottom: 16 }}>{p}</p>)}
+              <h2 id="detail-title" className="mk-h3">How it works</h2>
+              {feature.detailBody.map((p) => <p key={p} className="mk-body">{p}</p>)}
             </div>
             <div>
-              <h2 className="mk-h3" style={{ marginBottom: 16 }}>What&apos;s included</h2>
+              <h2 className="mk-h3">What&apos;s included</h2>
               <ul className="mk-checklist">{feature.highlights.map((h) => <li key={h}>{h}</li>)}</ul>
             </div>
           </div>
@@ -65,9 +62,9 @@ export default async function FeatureDetailPage({ params }: { params: Promise<{ 
       </section>
       <section className="mk-next" aria-label="Next feature">
         <div className="mk-container">
-          <p className="mk-eyebrow" style={{ marginBottom: 10 }}>Next</p>
+          <p className="mk-eyebrow">Next</p>
           <Link href={`/features/${next.slug}`}>
-            <span className="mk-h2" style={{ display: "inline-block" }}>{next.title} →</span>
+            <span className="mk-h2">{next.title} →</span>
           </Link>
         </div>
       </section>

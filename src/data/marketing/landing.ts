@@ -14,6 +14,7 @@
  * - What is not built is said plainly (NOT_BUILT), never implied.
  */
 import type { FaqEntry } from "@/lib/seo"
+import { SHOTS } from "./shots"
 
 export const HERO = {
   formNo: "Form DB-1",
@@ -33,19 +34,15 @@ export const HERO_COPIES = [
     label: "Copy 1",
     who: "Buyer",
     caption: "What Northwind opens: dealbeam.com/p/northwind-dock-scheduling",
-    src: "/marketing/buyer-desktop.webp",
-    width: 2400,
-    height: 1500,
-    alt: "A published Dealbeam page for Northwind Logistics on the seller's brand: the title, a tab bar with Overview, Pricing, Security, Timeline and Next steps, and the Pricing tab open with a line-item table.",
+    image: SHOTS.buyer,
+    alt: "A published Dealbeam page for Northwind Logistics on the seller's brand: a green band with the title, a contact card for Ana Ortega, tiles showing the next step (IT security review), plan progress at 50% and the target close date, then the tab bar with Overview, Pricing, Security, Timeline and Next steps.",
   },
   {
     id: "seller",
     label: "Copy 2",
     who: "You",
     caption: "What you see: the same page, as it was read",
-    src: "/marketing/seller-visitors.webp",
-    width: 2352,
-    height: 1900,
+    image: SHOTS.visitors,
     alt: "Dealbeam buyer analytics for the Northwind page: time spent per tab, five visitors with sessions, time spent, score and intent, and Maya Chen's row expanded to show per-tab reading and her three sessions.",
   },
 ] as const
@@ -57,9 +54,9 @@ export const BUYER_FIELDS: { label: string; value: string }[] = [
   {
     label: "What's on it",
     value:
-      "Tabs, each with its own link. Pricing tables, metrics, forms, contact cards, and embeds from YouTube, Vimeo, Loom, Google Docs, Airtable and Calendly.",
+      "Your contact card and the next step at the top. Under them, tabs that each have their own link: pricing tables, metrics, forms, and embeds from YouTube, Vimeo, Loom, Google Docs, Airtable and Calendly.",
   },
-  { label: "The plan", value: "A mutual action plan with owners and dates. Either side can tick an item off." },
+  { label: "The plan", value: "A mutual action plan on a dated timeline, with an owner on each step. Either side can tick a step off." },
   { label: "Doors, if you want them", value: "A password (Pro and Team), an email gate, or a personal link for each person." },
   { label: "A link you retire", value: "Shows a short notice that the page is unavailable." },
   { label: "Session recording", value: "Off unless you turn it on. Then the buyer is asked first, and form inputs are never captured." },
@@ -116,12 +113,9 @@ export const DEAL = {
   ],
   limits:
     "The pipeline is small on purpose: stages you name, owners, values, close dates and team comments. No custom fields, no automation, no CRM sync. If you already have a CRM, keep it.",
-  image: {
-    src: "/marketing/deal-committee.webp",
-    width: 2400,
-    height: 1154,
-    alt: "A Dealbeam deal page for Northwind: an AI deal brief card, the linked proposal page, the action plan at 3 of 6, and a buying committee with four stakeholders and their intent.",
-  },
+  image: SHOTS.deal,
+  imageAlt:
+    "A Dealbeam deal page for Northwind: an AI deal brief card, the linked proposal page, the action plan at 3 of 6, and a buying committee with four stakeholders and their intent.",
 }
 
 /** Part 4: three ways to start a page. */

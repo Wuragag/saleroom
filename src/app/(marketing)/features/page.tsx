@@ -18,10 +18,11 @@ export default function FeaturesPage() {
     <>
       <PageHero
         formNo="Features"
+        purpose="Schedule of what is built"
         heading="Seven parts, all shipped."
         subtitle="Each one is built, documented and in the product today. What isn't built yet is listed on the home page, under Part 6."
         crumbs={[{ name: "Home", path: "/" }, { name: "Features", path: "/features" }]}
-        note={`${FEATURES.length} entries`}
+        note={`${FEATURES.length} entries, each with its own page`}
       />
       <section className="mk-page-body" aria-label="Feature list">
         <div className="mk-container">

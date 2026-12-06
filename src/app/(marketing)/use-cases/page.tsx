@@ -17,6 +17,7 @@ export default function UseCasesPage() {
     <>
       <PageHero
         formNo="Use cases"
+        purpose="Schedule of pages, by the job they do"
         heading="What people send, and what comes back."
         subtitle="The same page works from the first proposal to the renewal. What changes is the tabs, and the question your copy answers."
         crumbs={[{ name: "Home", path: "/" }, { name: "Use cases", path: "/use-cases" }]}
@@ -31,12 +32,12 @@ export default function UseCasesPage() {
                   <span className="n">{String(i + 1).padStart(2, "0")}</span>
                   <div>
                     <h2 className="mk-h3">{uc.title}</h2>
-                    <p className="mk-small" style={{ marginTop: 6 }}>{uc.who}</p>
+                    <p className="mk-small">{uc.who}</p>
                   </div>
                   <div className="desc">
                     <p>{uc.description}</p>
                     <span className="meta">Your copy tells you: {uc.learn}</span>
-                    <span className="meta" style={{ color: "var(--ink-3)" }}>Tabs: {uc.tabs.join(" · ")}</span>
+                    <span className="meta quiet">Tabs: {uc.tabs.join(" · ")}</span>
                   </div>
                   <span />
                 </article>

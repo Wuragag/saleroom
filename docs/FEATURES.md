@@ -703,7 +703,21 @@ no shadows or gradients; Archivo (width axis) for type, Courier Prime for
   and the legal pages, all with the same form-bar header
   ([`shared.tsx`](../src/components/marketing/shared.tsx)).
 - **Screenshots are the product** (WebP in `public/marketing/`), taken from a
-  demo workspace; no drawn mock-ups.
+  demo workspace; no drawn mock-ups. They are registered once in
+  [`shots.ts`](../src/data/marketing/shots.ts): every seller-side screen is
+  marked `carbon` and prints as carbon blue on a canary frame, the buyer's
+  page stays in its own colours, and each screen has a phone-width capture
+  that [`ArtImage.tsx`](../src/components/marketing/ArtImage.tsx) serves
+  under 720px (`<picture>` through the Next image optimizer). The assistants
+  feature page shows the connector transcript instead of a screen. When a
+  screenshot is replaced, give the file a new name so cached copies of the
+  old one aren't served.
+- **Style tokens** — `marketing.css` sets five text sizes under the fluid
+  headings (13 / 15 / 17 / 20 / 28px), weights 400 / 700 / 800, an eight-step
+  spacing scale (4 → 96px), two button heights (56 / 40px) and two rule
+  weights per surface (`--head` over a group, `--row` between rows; dotted
+  only on the receipt and the transcript). New marketing UI uses these
+  rather than new values or inline styles.
 - **Claims are pinned to the code** —
   [`marketing-claims.test.ts`](../src/lib/__tests__/marketing-claims.test.ts)
   fails when the score weights, intent thresholds, per-tab minimum,

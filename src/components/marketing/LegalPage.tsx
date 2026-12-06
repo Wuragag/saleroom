@@ -2,7 +2,7 @@ import Link from "next/link"
 import type { LegalDocument, LegalBlock } from "@/data/legal/documents"
 import { LEGAL, LEGAL_LINKS } from "@/data/legal/entity"
 import JsonLd from "./JsonLd"
-import { FormBar } from "./shared"
+import { Crumbs, FormBar } from "./shared"
 import { breadcrumbJsonLd } from "@/lib/seo"
 
 function slugify(s: string) {
@@ -37,24 +37,17 @@ function Block({ b }: { b: LegalBlock }) {
  * src/data/legal/documents.ts so the wording is reviewable as data.
  */
 export default function LegalPage({ doc }: { doc: LegalDocument }) {
-  const crumbs = [{ name: "Home", path: "/" }, { name: "Legal", path: "/legal/privacy" }, { name: doc.shortTitle, path: `/legal/${doc.slug}` }]
+  // "Legal" has no index page of its own, so it is a plain label in the trail.
+  const crumbs = [{ name: "Home", path: "/" }, { name: "Legal" }, { name: doc.shortTitle, path: `/legal/${doc.slug}` }]
+  const jsonLdCrumbs = [{ name: "Home", path: "/" }, { name: doc.shortTitle, path: `/legal/${doc.slug}` }]
   return (
     <article className="mk-legal" lang={doc.lang}>
-      <JsonLd data={breadcrumbJsonLd(crumbs)} />
+      <JsonLd data={breadcrumbJsonLd(jsonLdCrumbs)} />
       <header className="mk-page-hero">
         <div className="mk-container">
           <FormBar
             left={doc.eyebrow}
-            middle={
-              <nav aria-label="Breadcrumb">
-                {crumbs.map((c, i) => (
-                  <span key={c.path} style={{ display: "inline-flex", gap: 8 }}>
-                    {i > 0 && <span aria-hidden>/</span>}
-                    {i < crumbs.length - 1 ? <Link href={c.path}>{c.name}</Link> : <span aria-current="page">{c.name}</span>}
-                  </span>
-                ))}
-              </nav>
-            }
+            middle={<Crumbs crumbs={crumbs} />}
             right={`${doc.effectiveLabel} ${LEGAL.effectiveDate}`}
           />
           <h1 className="mk-h1">{doc.title}</h1>
@@ -70,7 +63,7 @@ export default function LegalPage({ doc }: { doc: LegalDocument }) {
                 <li key={s.heading}><a href={`#${s.id ?? slugify(s.heading)}`}>{s.heading}</a></li>
               ))}
             </ol>
-            <p className="mk-eyebrow" style={{ marginTop: 28 }}>{doc.relatedLabel}</p>
+            <p className="mk-eyebrow mk-mt-5">{doc.relatedLabel}</p>
             <ul className="mk-legal-related">
               {LEGAL_LINKS.filter((l) => !l.href.startsWith(`/legal/${doc.slug}`)).map((l) => (
                 <li key={l.href}><Link href={l.href}>{l.label}</Link></li>

@@ -19,8 +19,9 @@ export default function PricingPage() {
       <JsonLd data={faqJsonLd(PRICING_FAQ)} />
       <PageHero
         formNo="Pricing"
+        purpose="Schedule of plans and limits"
         heading="One price for the workspace."
-        subtitle="Start free with one page. Pay a flat monthly price when the second deal needs one. Nothing is counted per seat, and buyers never count."
+        subtitle="Start free with one page. Pay a flat monthly price when the second deal needs one. Buyers never count toward anything."
         crumbs={[{ name: "Home", path: "/" }, { name: "Pricing", path: "/pricing" }]}
         note="USD, monthly, cancel any time"
       />
@@ -31,7 +32,7 @@ export default function PricingPage() {
       </section>
       <section className="mk-part" aria-labelledby="pricing-faq-title">
         <div className="mk-container">
-          <h2 id="pricing-faq-title" className="mk-h2" style={{ marginBottom: 40 }}>Terms, written out.</h2>
+          <h2 id="pricing-faq-title" className="mk-h2 mk-mb-6">Terms, written out.</h2>
           <QuestionList entries={PRICING_FAQ} />
         </div>
       </section>

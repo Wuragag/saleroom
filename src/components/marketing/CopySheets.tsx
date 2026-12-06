@@ -1,7 +1,7 @@
 "use client"
 
-import Image from "next/image"
 import { useId, useState } from "react"
+import ArtImage from "./ArtImage"
 import { HERO_COPIES } from "@/data/marketing/landing"
 
 type CopyId = (typeof HERO_COPIES)[number]["id"]
@@ -69,10 +69,10 @@ export default function CopySheets() {
               <div className="mk-sheet-body">
                 {c.id === "seller" ? (
                   <div className="mk-carbon">
-                    <Image src={c.src} width={c.width} height={c.height} alt={c.alt} sizes="(max-width: 900px) 100vw, 1000px" />
+                    <ArtImage image={c.image} alt={c.alt} sizes="(max-width: 900px) 100vw, 1000px" />
                   </div>
                 ) : (
-                  <Image src={c.src} width={c.width} height={c.height} alt={c.alt} sizes="(max-width: 900px) 100vw, 1000px" priority={i === 0} />
+                  <ArtImage image={c.image} alt={c.alt} sizes="(max-width: 900px) 100vw, 1000px" priority={i === 0} />
                 )}
               </div>
             </div>
