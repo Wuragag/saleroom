@@ -1,6 +1,10 @@
 import type { CSSProperties, ReactNode } from "react";
-import { getAccentGradients } from "@/lib/pub-theme";
+import { getAccentGradients, PUB_WIDE_WIDTH } from "@/lib/pub-theme";
 import { APP_NAME } from "@/lib/constants";
+import { PubCoverBackdrop, coverMinHeight } from "@/components/pub-cover";
+
+/** Rail width + gap of the left tab placement (tabbed-page-view.tsx, editor). */
+const LEFT_RAIL_SPACE = "216px";
 
 interface PageShellProps {
   bgHex: string;
@@ -8,28 +12,36 @@ interface PageShellProps {
   cssVars: CSSProperties;
   accentColor: string;
   isDark: boolean;
+  /** Reading-column width (layoutWidth: narrow/default/wide). */
   maxWidth: string;
   /** Full-width strip above everything (e.g. preview banner) */
   banner?: ReactNode;
-  /** Full-width cover image area, rendered below the banner */
+  /** "Standard" cover strip rendered above the hero band (PubCover, or the
+   *  editor's cover editor). */
   coverImage?: ReactNode;
-  /** Full-width header bar (e.g. personalization header) */
-  header?: ReactNode;
-  /** Rendered inside the content column, before the logo (e.g. personalization intro) */
-  intro?: ReactNode;
-  /** Logo slot, rendered above the title */
+  /** Whether a standard cover image is actually shown (the editor always
+   *  fills `coverImage` with its upload affordance). Defaults to !!coverImage. */
+  hasCover?: boolean;
+  /** "Title on cover" layout: the cover image becomes the band background. */
+  overlayCover?: { src: string; coverHeight?: string | null };
+  /** Seller-chosen hero arrangement: left (default), centered, compact. */
+  heroLayout?: string | null;
+  /** Chip row at the top of the band (e.g. "Prepared for Dana · Acme"). */
+  personalization?: ReactNode;
+  /** Logo slot, rendered above the eyebrow */
   logo?: ReactNode;
   /** Small uppercase label above the title (hero eyebrow) */
   eyebrow?: ReactNode;
-  /** Page title slot (h1.pub-title on published pages, editable in the editor).
-   *  Omit when the hero is rendered elsewhere (cover overlay layout). */
+  /** Page title slot (h1.pub-title on published pages, editable in the editor). */
   title?: ReactNode;
   /** Hero subtitle rendered under the title */
   subtitle?: ReactNode;
-  /** Column top padding — published pages use 40px with a cover, 72px without */
-  paddingTop?: string;
-  /** Gap between the hero block and the content (from buildPageHero's gap) */
-  heroGap?: string;
+  /** Rep card on the right of the band (below the text on phones). */
+  rep?: ReactNode;
+  /** "Deal at a glance" bento overlapping the bottom of the band. */
+  bento?: ReactNode;
+  /** Tab placement — the left rail widens the body container by its own width. */
+  tabPlacement?: string | null;
   children: ReactNode;
   /** Rendered after the footer (trackers, hydrators, pickers) */
   trailing?: ReactNode;
@@ -37,6 +49,8 @@ interface PageShellProps {
   style?: CSSProperties;
   /** "Powered by" footer badge; hidden for plans with white-label branding */
   showBranding?: boolean;
+  /** Entrance motion for the hero/bento (off in the editor). */
+  motion?: boolean;
   /**
    * Paint the page background on <html> too (overscroll, rubber-banding) and
    * set color-scheme so native controls/scrollbars match a dark page. Only
@@ -46,9 +60,13 @@ interface PageShellProps {
 }
 
 /**
- * Shared published-page shell: background, theme CSS vars, gradient depth
- * accents, content column, logo, eyebrow, title, subtitle and footer. Used by
- * /p/[slug], /preview/[id] and the WYSIWYG editor so all three look identical.
+ * Shared published-page shell — the "deal room" layout: a full-bleed brand
+ * hero band (logo, eyebrow, title, subtitle, rep card) on a wide container,
+ * an optional bento summary lifted over its bottom edge, then the readable
+ * content column and footer. Used by /p/[slug], /preview/[id] and the
+ * WYSIWYG editor so all three look identical; the band re-points the
+ * --pub-* text vars (.pub-on-hero) so editable hero fields inherit
+ * contrast-safe colours automatically.
  */
 export function PageShell({
   bgHex,
@@ -59,24 +77,41 @@ export function PageShell({
   maxWidth,
   banner,
   coverImage,
-  header,
-  intro,
+  hasCover,
+  overlayCover,
+  heroLayout,
+  personalization,
   logo,
   eyebrow,
   title,
   subtitle,
-  paddingTop = "72px",
-  heroGap = PUB_HERO_GAP,
+  rep,
+  bento,
+  tabPlacement,
   children,
   trailing,
   style,
   showBranding = true,
+  motion = true,
   documentTheme = false,
 }: PageShellProps) {
+  const layout = heroLayout === "centered" || heroLayout === "compact" ? heroLayout : "left";
+  const coverMode = overlayCover ? "overlay" : (hasCover ?? Boolean(coverImage)) ? "standard" : "none";
+  const bodyWidth = tabPlacement === "left" ? `calc(${maxWidth} + ${LEFT_RAIL_SPACE})` : maxWidth;
   return (
     <main
-      className="min-h-screen w-full relative"
-      style={{ backgroundColor: bgHex, ...fontStyle, ...cssVars, ...style }}
+      className="pub-room min-h-screen w-full relative"
+      data-motion={motion ? undefined : "off"}
+      style={
+        {
+          backgroundColor: bgHex,
+          ...fontStyle,
+          ...cssVars,
+          "--pub-col": maxWidth,
+          "--pub-wide": PUB_WIDE_WIDTH,
+          ...style,
+        } as CSSProperties
+      }
     >
       {documentTheme && (
         // bgHex comes from BACKGROUND_OPTIONS (validated key → hex), never user input
@@ -88,7 +123,7 @@ export function PageShell({
       )}
       {banner}
 
-      {coverImage}
+      {!overlayCover && coverImage}
 
       {/* Radial gradient depth accents */}
       <div
@@ -97,29 +132,38 @@ export function PageShell({
         style={{ background: getAccentGradients(accentColor, isDark) }}
       />
 
-      {header}
-
-      {/* ── Main content column ── */}
-      <div
-        className="relative z-10 mx-auto px-6 pb-16"
-        style={{ maxWidth, paddingTop }}
+      {/* ── Brand hero band ── */}
+      <header
+        className="pub-hero"
+        data-layout={layout}
+        data-cover={coverMode}
+        data-bento={bento ? "" : undefined}
+        data-plate={isDark ? undefined : ""}
+        style={
+          overlayCover
+            ? ({ "--pub-cover-h": `${coverMinHeight(overlayCover.coverHeight)}px` } as CSSProperties)
+            : undefined
+        }
       >
-        {intro}
-
-        {logo}
-
-        {/* Hero text block: eyebrow → title → subtitle, one consistent gap after.
-            Skipped entirely when the hero lives on the cover (overlay layout). */}
-        {(eyebrow || title || subtitle) && (
-          <div style={{ marginBottom: heroGap }}>
-            {eyebrow}
-
-            {title}
-
-            {subtitle}
+        {overlayCover && <PubCoverBackdrop src={overlayCover.src} />}
+        <div className="pub-wrap pub-hero-inner">
+          {personalization && <div className="pub-hero-top pub-on-hero">{personalization}</div>}
+          <div className="pub-hero-grid" data-rep={rep ? "" : undefined}>
+            <div className="pub-hero-text pub-on-hero">
+              {logo && <div className="pub-hero-logo">{logo}</div>}
+              {eyebrow}
+              {title}
+              {subtitle}
+            </div>
+            {rep}
           </div>
-        )}
+        </div>
+      </header>
 
+      {bento && <div className="pub-wrap pub-bento-wrap">{bento}</div>}
+
+      {/* ── Reading column ── */}
+      <div className="pub-body relative z-10 mx-auto px-6" style={{ maxWidth: bodyWidth }}>
         {children}
       </div>
 
@@ -178,11 +222,14 @@ export function PageShell({
 export const PUB_TITLE_STYLE: CSSProperties = {
   // Heading font when a pairing is set (Design → Typography), else body font
   fontFamily: "var(--pub-font-heading, var(--pub-font-body, inherit))",
-  fontSize: "clamp(2.25rem, 5vw, 3.5rem)",
+  fontSize: "clamp(2.25rem, 1.25rem + 3.2vw, 3.75rem)",
   fontWeight: "var(--pub-title-weight, 600)" as CSSProperties["fontWeight"],
   letterSpacing: "-0.025em",
-  lineHeight: 1.08,
+  lineHeight: 1.06,
   color: "var(--pub-heading-color)",
+  maxWidth: "18em",
+  overflowWrap: "break-word",
+  textWrap: "balance",
   marginBottom: 0,
   marginTop: 0,
 };
@@ -192,33 +239,33 @@ export const PUB_EYEBROW_STYLE: CSSProperties = {
   fontFamily: "var(--pub-font-body, inherit)",
   fontSize: "0.8125rem",
   fontWeight: 600,
+  lineHeight: "20px",
   letterSpacing: "0.14em",
   textTransform: "uppercase",
   color: "var(--pub-accent-safe, var(--pub-accent))",
-  marginBottom: "1.25rem",
+  marginBottom: "16px",
   display: "block",
+  overflowWrap: "break-word",
 };
 
 /** Hero subtitle under the title */
 export const PUB_SUBTITLE_STYLE: CSSProperties = {
   fontFamily: "var(--pub-font-body, inherit)",
-  fontSize: "1.1875rem",
+  fontSize: "1.125rem",
   fontWeight: 400,
-  lineHeight: 1.55,
+  lineHeight: 1.56,
   color: "var(--pub-subheading-color)",
   maxWidth: "36rem",
-  marginTop: "1rem",
+  marginTop: "20px",
   marginBottom: 0,
+  overflowWrap: "break-word",
 };
 
-/** Gap between the hero text block and the page content */
-export const PUB_HERO_GAP = "2.75rem";
-
-/** Published logo image styles */
+/** Published logo image styles (the band's .pub-hero-logo wrapper spaces it) */
 export const PUB_LOGO_STYLE: CSSProperties = {
-  height: "36px",
+  height: "32px",
   width: "auto",
+  maxWidth: "100%",
   objectFit: "contain",
-  marginBottom: "2.25rem",
   display: "block",
 };

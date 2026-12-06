@@ -62,6 +62,7 @@ export interface PageData {
   coverLayout: string;
   coverHeight: string;
   heroLayout: string;
+  showContact?: boolean;
   eyebrow: string;
   subtitle: string;
   themeRadius: string;
@@ -71,6 +72,8 @@ export interface PageData {
   tags: string;   // JSON-encoded string[]
   createdAt: string;
   updatedAt: string;
+  /** Page owner as shown on the published page's rep card (editor parity). */
+  rep?: { name: string; email: string; avatarUrl?: string | null } | null;
 }
 
 /** Shape used in the dashboard listing */

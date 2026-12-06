@@ -396,6 +396,10 @@ export function BuyerAnalyticsTracker({ pageId, initialTabId, initialTabName, re
         return;
       }
       if (!(target instanceof HTMLAnchorElement) || !rawHref) return;
+      // In-page jumps ("See the plan", "#section" links) aren't outbound
+      // link clicks — logging them would add the page's own URL to the
+      // seller's link analytics on every tap.
+      if (target.getAttribute("href")?.startsWith("#")) return;
 
       const isFile = target.hasAttribute("download") || FILE_HREF.test(rawHref);
       if (isFile) {

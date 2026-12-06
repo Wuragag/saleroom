@@ -64,7 +64,8 @@ export function BuyerPrivacyNotice({ pageId, recordingEnabled, accentColor }: Pr
         position: "fixed",
         left: 16,
         right: 16,
-        bottom: 16,
+        // Sits above the phone next-step bar when it is shown (globals.css)
+        bottom: "calc(16px + var(--pub-nextbar-h, 0px))",
         zIndex: 60,
         display: "flex",
         justifyContent: "center",
@@ -82,7 +83,8 @@ export function BuyerPrivacyNotice({ pageId, recordingEnabled, accentColor }: Pr
           gap: "10px 16px",
           padding: "12px 16px",
           borderRadius: 14,
-          background: "var(--pub-surface, #fff)",
+          // Solid card surface — --pub-surface is a translucent tint
+          background: "var(--pub-raise, var(--pub-surface, #fff))",
           color: "var(--pub-body-color, #222)",
           border: "1px solid var(--pub-divider, rgba(0,0,0,.12))",
           boxShadow: "0 12px 32px -12px rgba(0,0,0,.35)",
@@ -98,7 +100,7 @@ export function BuyerPrivacyNotice({ pageId, recordingEnabled, accentColor }: Pr
             href="/legal/privacy#buyers"
             target="_blank"
             rel="noopener"
-            style={{ color: accentColor, textDecoration: "underline", textUnderlineOffset: 3 }}
+            style={{ color: `var(--pub-accent-safe, ${accentColor})`, textDecoration: "underline", textUnderlineOffset: 3 }}
           >
             Privacy notice
           </a>
@@ -132,8 +134,12 @@ function btn(primary: boolean, accent: string): React.CSSProperties {
     padding: "8px 14px",
     borderRadius: 999,
     cursor: "pointer",
-    border: `1px solid ${primary ? accent : "var(--pub-divider, rgba(0,0,0,.2))"}`,
-    background: primary ? accent : "transparent",
-    color: primary ? "#fff" : "inherit",
+    // Contrast-safe fill/ink from the room palette (a raw yellow or white
+    // accent can't carry white text); the raw accent is only the fallback.
+    border: `1px solid ${primary ? `var(--pub-accent-fill, ${accent})` : "var(--pub-divider, rgba(0,0,0,.2))"}`,
+    background: primary ? `var(--pub-accent-fill, ${accent})` : "transparent",
+    color: primary ? "var(--pub-on-accent, #fff)" : "inherit",
+    // Hairline when the fill is too close to the card (white/pale accents)
+    boxShadow: primary ? "inset 0 0 0 1px var(--pub-accent-fill-edge, transparent)" : undefined,
   };
 }

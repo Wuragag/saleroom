@@ -202,30 +202,16 @@ function SortableTopTab({
           }
           {...(!readOnly ? { ...attributes, ...listeners } : {})}
           title={readOnly ? undefined : "Double-click to rename, drag to reorder"}
-          className="relative px-4 py-3.5 text-sm font-medium transition-colors whitespace-nowrap rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          // Same pill as the published page (.pub-nav-tab, globals.css)
+          className="pub-nav-tab focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          data-active={isActive ? "" : undefined}
+          aria-current={isActive ? "page" : undefined}
           style={{
             fontFamily: TAB_FONT,
-            color: isActive ? "var(--pub-heading-color)" : "var(--pub-body-color)",
             cursor: readOnly ? "pointer" : undefined,
           }}
         >
-          {/* Active background pill */}
-          {isActive && (
-            <span
-              className="absolute inset-x-1.5 top-1.5 bottom-1.5 rounded-lg"
-              style={{ background: `${accentColor}14` }}
-              aria-hidden="true"
-            />
-          )}
-          <span className="relative z-10">{tab.name}</span>
-          {/* Active underline */}
-          {isActive && (
-            <span
-              className="absolute bottom-0 left-4 right-4 h-[2px] rounded-full"
-              style={{ background: accentColor }}
-              aria-hidden="true"
-            />
-          )}
+          <span>{tab.name}</span>
         </button>
       )}
 
@@ -314,12 +300,12 @@ function SortableLeftTab({
           }
           {...(!readOnly ? { ...attributes, ...listeners } : {})}
           title={readOnly ? undefined : "Double-click to rename, drag to reorder"}
-          className="text-left px-3 py-2.5 text-sm font-medium rounded-lg transition-all w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-          style={{
-            fontFamily: TAB_FONT,
-            color: isActive ? accentColor : "var(--pub-body-color)",
-            background: isActive ? `${accentColor}18` : "transparent",
-          }}
+          // Same rail item as the published page (.pub-nav-tab[data-rail])
+          className="pub-nav-tab focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          data-rail=""
+          data-active={isActive ? "" : undefined}
+          aria-current={isActive ? "page" : undefined}
+          style={{ fontFamily: TAB_FONT }}
         >
           <span className="block truncate pr-9">{tab.name}</span>
         </button>
@@ -552,15 +538,16 @@ export function EditableTabBar({
   /* ── Top placement (default) ── */
   return (
     <div
-      className="-mx-6 px-6 mb-10"
+      className="-mx-6 px-6 py-2 mb-10"
       style={{
-        background: "var(--pub-tab-bg)",
+        // Matches the published .pub-tabstrip
+        background: "color-mix(in srgb, var(--pub-bg, white) 90%, transparent)",
         backdropFilter: "blur(14px)",
         WebkitBackdropFilter: "blur(14px)",
-        borderBottom: "1px solid var(--pub-divider)",
+        boxShadow: "inset 0 -1px 0 var(--pub-divider)",
       }}
     >
-      <div className="pub-tab-bar flex items-center gap-0 overflow-x-auto">
+      <div className="pub-tab-bar flex items-center gap-1 overflow-x-auto py-1">
         <DndContext
           sensors={sensors}
           collisionDetection={closestCenter}

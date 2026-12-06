@@ -5,47 +5,43 @@ import {
   PUB_LOGO_STYLE,
   PUB_EYEBROW_STYLE,
   PUB_SUBTITLE_STYLE,
-  PUB_HERO_GAP,
 } from "@/components/page-shell";
-import {
-  PUB_OVERLAY_TEXT_STYLE,
-  PUB_OVERLAY_SUBTITLE_STYLE,
-  PUB_OVERLAY_EYEBROW_STYLE,
-} from "@/components/pub-cover";
+
+export type HeroLayout = "left" | "centered" | "compact";
 
 export interface PageHeroParts {
   logo?: ReactNode;
   eyebrow?: ReactNode;
   title: ReactNode;
   subtitle?: ReactNode;
-  /** Gap between the hero block and the page content (PageShell heroGap). */
-  gap: string;
 }
 
 export interface HeroLayoutStyles {
-  layout: "left" | "centered" | "compact";
-  gap: string;
+  layout: HeroLayout;
   logo: CSSProperties;
   eyebrow: CSSProperties;
   title: CSSProperties;
   subtitle: CSSProperties;
 }
 
+export function normalizeHeroLayout(heroLayout?: string | null): HeroLayout {
+  return heroLayout === "centered" || heroLayout === "compact" ? heroLayout : "left";
+}
+
 /**
  * Per-element style overrides for the seller-chosen hero layout. Exported so
  * the editor's editable hero fields can apply the same overrides and stay
- * WYSIWYG with the published output.
+ * WYSIWYG with the published output. (Band spacing and the grid arrangement
+ * live in globals.css under .pub-hero[data-layout].)
  */
 export function heroLayoutStyles(heroLayout?: string | null): HeroLayoutStyles {
-  const layout =
-    heroLayout === "centered" || heroLayout === "compact" ? heroLayout : "left";
+  const layout = normalizeHeroLayout(heroLayout);
   if (layout === "centered") {
     return {
       layout,
-      gap: PUB_HERO_GAP,
-      logo: { marginLeft: "auto", marginRight: "auto" },
+      logo: {},
       eyebrow: { textAlign: "center" },
-      title: { textAlign: "center" },
+      title: { textAlign: "center", marginLeft: "auto", marginRight: "auto" },
       subtitle: {
         textAlign: "center",
         marginLeft: "auto",
@@ -56,32 +52,30 @@ export function heroLayoutStyles(heroLayout?: string | null): HeroLayoutStyles {
   if (layout === "compact") {
     return {
       layout,
-      gap: "2rem",
-      logo: { height: "28px", marginBottom: "1.75rem" },
-      eyebrow: { marginBottom: "0.875rem" },
-      title: { fontSize: "clamp(1.75rem, 4vw, 2.5rem)" },
-      subtitle: { fontSize: "1.0625rem", marginTop: "0.75rem" },
+      logo: { height: "24px" },
+      eyebrow: { marginBottom: "12px" },
+      title: { fontSize: "clamp(1.75rem, 1rem + 2.4vw, 2.75rem)", lineHeight: 1.1 },
+      subtitle: { fontSize: "1rem", lineHeight: 1.5, marginTop: "12px" },
     };
   }
-  return { layout, gap: PUB_HERO_GAP, logo: {}, eyebrow: {}, title: {}, subtitle: {} };
+  return { layout, logo: {}, eyebrow: {}, title: {}, subtitle: {} };
 }
 
 /**
  * The static hero elements (logo, eyebrow, title, subtitle) shared by
  * /p/[slug], /preview/[id] and the editor's read-only view, so the three
- * surfaces can't drift. With `overlay`, elements get the light-ink styles
- * for rendering on the cover scrim (PubCover's overlayContent). `heroLayout`
- * picks the arrangement: left (default), centered, or compact.
+ * surfaces can't drift. Colours come from the --pub-* vars, which the hero
+ * band (.pub-on-hero) re-points at its own contrast-safe palette — so the
+ * same elements work on the brand band and on an overlay cover.
  */
 export function buildPageHero(opts: {
   title: string;
   eyebrow?: string | null;
   subtitle?: string | null;
   logoUrl?: string | null;
-  overlay: boolean;
   heroLayout?: string | null;
 }): PageHeroParts {
-  const { title, eyebrow, subtitle, logoUrl, overlay } = opts;
+  const { title, eyebrow, subtitle, logoUrl } = opts;
   const ls = heroLayoutStyles(opts.heroLayout);
   return {
     logo: logoUrl ? (
@@ -94,39 +88,15 @@ export function buildPageHero(opts: {
       />
     ) : undefined,
     eyebrow: eyebrow ? (
-      <span
-        style={{
-          ...PUB_EYEBROW_STYLE,
-          ...ls.eyebrow,
-          ...(overlay ? PUB_OVERLAY_EYEBROW_STYLE : {}),
-        }}
-      >
-        {eyebrow}
-      </span>
+      <span style={{ ...PUB_EYEBROW_STYLE, ...ls.eyebrow }}>{eyebrow}</span>
     ) : undefined,
     title: (
-      <h1
-        className="pub-title"
-        style={{
-          ...PUB_TITLE_STYLE,
-          ...ls.title,
-          ...(overlay ? PUB_OVERLAY_TEXT_STYLE : {}),
-        }}
-      >
+      <h1 className="pub-title" style={{ ...PUB_TITLE_STYLE, ...ls.title }}>
         {title}
       </h1>
     ),
     subtitle: subtitle ? (
-      <p
-        style={{
-          ...PUB_SUBTITLE_STYLE,
-          ...ls.subtitle,
-          ...(overlay ? PUB_OVERLAY_SUBTITLE_STYLE : {}),
-        }}
-      >
-        {subtitle}
-      </p>
+      <p style={{ ...PUB_SUBTITLE_STYLE, ...ls.subtitle }}>{subtitle}</p>
     ) : undefined,
-    gap: ls.gap,
   };
 }
