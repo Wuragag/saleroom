@@ -2,10 +2,7 @@
  * Landing-page copy (/). Pure data so the sections in src/components/marketing/
  * stay presentational.
  *
- * Art direction: "two copies". A deal page is a carbon form: copy 1 goes to
- * the buyer, copy 2 (canary) stays with the seller and carries the reads.
- *
- * Copy rules (they are the point of this rewrite):
+ * Copy rules:
  * - Every claim maps to something built and documented in docs/FEATURES.md.
  *   The numbers in SCORE_ROWS, INTENT_ROWS and COUNTING_RULES are pinned to
  *   src/lib/engagement-score.ts by src/lib/__tests__/marketing-claims.test.ts.
@@ -14,40 +11,38 @@
  * - What is not built is said plainly (NOT_BUILT), never implied.
  */
 import type { FaqEntry } from "@/lib/seo"
+import { MIN_SCORED_TAB_SECONDS } from "@/lib/engagement-score"
+import { PRICING_TIERS } from "./pricing"
 import { SHOTS } from "./shots"
 
 export const HERO = {
-  formNo: "Form DB-1",
-  formTitle: "Deal page, in two copies",
-  formNote: "Copy 1 goes to the buyer. Copy 2 stays with you.",
-  title: ["Your buyer gets the page.", "You keep the copy."],
+  title: ["Send the deal as one page.", "See who reads it."],
   lead:
-    "Put the proposal, the pricing and the plan on one page with your brand on it. Your buyer opens a link, with no account to make. Your copy shows who read which part, for how long, and who they passed it to.",
+    "Put the proposal, the pricing and the plan on one page with your brand on it. Your buyer opens a link, with no account to make. You see who read which part, for how long, and who they passed it to.",
   cta: { label: "Make a page, free", href: "/auth/signup" },
-  terms: ["Free plan, no card", "$79 a month for the whole team, any size"],
+  secondary: { label: "See how reads are counted", href: "/#analytics" },
+  terms: ["Free plan, no card", "No sign-up for your buyer", "$79 a month for the whole team"],
 }
 
-/** The two sheets in the hero. Images are real screenshots of the product. */
-export const HERO_COPIES = [
+/** The hero window's two views. Images are real screenshots of the product. */
+export const HERO_VIEWS = [
   {
     id: "buyer",
-    label: "Copy 1",
-    who: "Buyer",
-    caption: "What Northwind opens: dealbeam.com/p/northwind-dock-scheduling",
+    tab: "What your buyer opens",
+    bar: "dealbeam.com/p/northwind-dock-scheduling",
     image: SHOTS.buyer,
     alt: "A published Dealbeam page for Northwind Logistics on the seller's brand: a green band with the title, a contact card for Ana Ortega, tiles showing the next step (IT security review), plan progress at 50% and the target close date, then the tab bar with Overview, Pricing, Security, Timeline and Next steps.",
   },
   {
     id: "seller",
-    label: "Copy 2",
-    who: "You",
-    caption: "What you see: the same page, as it was read",
+    tab: "What you see",
+    bar: "Dealbeam · Northwind proposal · Analytics",
     image: SHOTS.visitors,
     alt: "Dealbeam buyer analytics for the Northwind page: time spent per tab, five visitors with sessions, time spent, score and intent, and Maya Chen's row expanded to show per-tab reading and her three sessions.",
   },
 ] as const
 
-/** Part 1: the buyer's copy, written as a filled-in form. */
+/** What the buyer gets. */
 export const BUYER_FIELDS: { label: string; value: string }[] = [
   { label: "Account the buyer needs", value: "None. It is a link." },
   { label: "Opens on", value: "Any browser, phones included." },
@@ -62,7 +57,7 @@ export const BUYER_FIELDS: { label: string; value: string }[] = [
   { label: "Session recording", value: "Off unless you turn it on. Then the buyer is asked first, and form inputs are never captured." },
 ]
 
-/** Part 2: how reads are counted. */
+/** How reads are counted. */
 export const COUNTING_RULES: { title: string; body: string }[] = [
   { title: "Visible time only.", body: "A page left open in a background tab earns nothing." },
   { title: "Three seconds, or it didn't happen.", body: "A tab counts as read after 3 seconds of visible time. Flicking through four tabs in two seconds scores nothing." },
@@ -94,7 +89,7 @@ export const INTENT_ROWS: { label: string; rule: string }[] = [
   { label: "Cold", rule: "Scored under 30, or quiet for more than 30 days." },
 ]
 
-/** Part 2, continued: what reaches you without opening the app. */
+/** What reaches you without opening the app. */
 export const ALERTS: { when: string; what: string }[] = [
   { when: "A visit becomes real", what: "10 seconds of visible reading, or a click on your call to action. One alert per visit, naming the person when you know them." },
   { when: "Someone clicks your call to action", what: "Sent the first time, even if the visit already alerted you." },
@@ -104,7 +99,7 @@ export const ALERTS: { when: string; what: string }[] = [
 ]
 export const ALERT_CHANNELS = "Alerts go to email, to a Slack channel through an incoming webhook, or both. Private pages never post to the team channel."
 
-/** Part 3: the deal. */
+/** The deal. */
 export const DEAL = {
   title: "Who on their side has read it, and who hasn't.",
   body: [
@@ -118,7 +113,7 @@ export const DEAL = {
     "A Dealbeam deal page for Northwind: an AI deal brief card, the linked proposal page, the action plan at 3 of 6, and a buying committee with four stakeholders and their intent.",
 }
 
-/** Part 4: three ways to start a page. */
+/** Three ways to start a page. */
 export const WAYS_IN: { title: string; body: string }[] = [
   { title: "Type", body: "A block editor with slash commands. Tabs, pricing tables, embeds, forms. Eight templates if you want a head start." },
   { title: "Describe or upload", body: "One line to AI Write, or a PDF, DOCX or PPTX up to 10 MB. You get a draft with tabs and pricing to cut down. Drafts spend credits from a monthly pool." },
@@ -139,7 +134,7 @@ export const MCP_TRANSCRIPT: ({ who: "you"; text: string } | { who: "tool"; name
   { who: "assistant", text: "Maya Chen came back three times, 10m 48s in total, mostly on Pricing, and clicked Book 20 minutes. Tom Becker, the CFO, read Pricing twice and downloaded the questionnaire." },
 ]
 
-/** Part 6: built-in honesty. Mirrors "Roadmap / Not Yet Built" in docs/FEATURES.md. */
+/** Built-in honesty. Mirrors "Roadmap / Not Yet Built" in docs/FEATURES.md. */
 export const NOT_BUILT: { item: string; detail: string }[] = [
   { item: "CRM sync", detail: "No Salesforce or HubSpot integration." },
   { item: "A Slack or Teams app", detail: "Slack alerts use an incoming webhook. There is no interactive Slack app and no Microsoft Teams." },
@@ -211,4 +206,12 @@ export const LANDING_TEMPLATES: { title: string; kind: string; tabs: string[]; u
   { title: "Quarterly Business Review", kind: "After the sale", tabs: ["Results", "Wins", "Next Quarter", "Renewal"], use: "What they got for the money, and what's next." },
   { title: "Executive One-Pager", kind: "Proposal", tabs: ["Summary"], use: "For the person who reads one screen." },
   { title: "ROI Case Study", kind: "Deal room", tabs: ["Challenge", "Solution", "Results"], use: "Another customer's before and after." },
+]
+
+/** Four product facts under the hero. Each is read from the rule or limit it states. */
+export const HERO_FACTS: { value: string; label: string }[] = [
+  { value: "0", label: "accounts your buyer has to make" },
+  { value: `${MIN_SCORED_TAB_SECONDS}s`, label: "of visible reading before a tab counts" },
+  { value: String(LANDING_TEMPLATES.length), label: "templates to start from, on every plan" },
+  { value: PRICING_TIERS.find((t) => t.key === "TEAM")?.price ?? "", label: "a month for the whole team, any size" },
 ]

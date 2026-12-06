@@ -1,6 +1,9 @@
 import type { Metadata } from "next"
 import Link from "next/link"
+import { ArrowRight } from "lucide-react"
+import ArtImage from "@/components/marketing/ArtImage"
 import { FEATURES } from "@/data/marketing/features"
+import { MCP_TRANSCRIPT } from "@/data/marketing/landing"
 import { Closing, PageHero } from "@/components/marketing/shared"
 import { pageTitle } from "@/lib/seo"
 
@@ -13,31 +16,40 @@ export const metadata: Metadata = {
   openGraph: { title: pageTitle("Features"), description: DESCRIPTION, url: "/features" },
 }
 
+/** The tool calls from the sample connector session, shown where a feature has no screen. */
+const TOOL_NAMES = MCP_TRANSCRIPT.flatMap((l) => (l.who === "tool" ? [l.name] : []))
+
 export default function FeaturesPage() {
   return (
     <>
       <PageHero
-        formNo="Features"
-        purpose="Schedule of what is built"
+        eyebrow="Features"
         heading="Seven parts, all shipped."
-        subtitle="Each one is built, documented and in the product today. What isn't built yet is listed on the home page, under Part 6."
+        subtitle="Each one is built, documented and in the product today. What isn't built yet is listed on the home page, under “What Dealbeam doesn't do yet”."
         crumbs={[{ name: "Home", path: "/" }, { name: "Features", path: "/features" }]}
-        note={`${FEATURES.length} entries, each with its own page`}
       />
       <section className="mk-page-body" aria-label="Feature list">
         <div className="mk-container">
-          <ol className="mk-index">
+          <div className="mk-tiles three">
             {FEATURES.map((f, i) => (
-              <li key={f.slug}>
-                <Link href={`/features/${f.slug}`} className="mk-index-row">
-                  <span className="n">{String(i + 1).padStart(2, "0")}</span>
-                  <h2 className="mk-h3">{f.title}</h2>
+              <Link key={f.slug} href={`/features/${f.slug}`} className={`mk-tile${i === 0 ? " wide" : ""}`}>
+                {f.image ? (
+                  <div className="mk-tile-media">
+                    <ArtImage image={f.image} alt="" sizes={i === 0 ? "(max-width: 1000px) 100vw, 640px" : "(max-width: 720px) 100vw, 400px"} priority={i === 0} />
+                  </div>
+                ) : (
+                  <div className="mk-tile-media dark" aria-hidden>
+                    {TOOL_NAMES.map((n) => <span key={n}>{n}</span>)}
+                  </div>
+                )}
+                <div className="mk-tile-body">
+                  <h2>{f.title}</h2>
                   <p>{f.description}</p>
-                  <span className="arrow" aria-hidden>→</span>
-                </Link>
-              </li>
+                  <span className="mk-tile-more">Read more<ArrowRight aria-hidden /></span>
+                </div>
+              </Link>
             ))}
-          </ol>
+          </div>
         </div>
       </section>
       <Closing heading="See it on your own deal." subtitle="Free until you need a second page. No card, and no sign-up for your buyer." />

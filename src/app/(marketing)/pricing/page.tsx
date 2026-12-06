@@ -1,6 +1,6 @@
 import type { Metadata } from "next"
 import { FAQ as PRICING_FAQ } from "@/data/marketing/pricing"
-import { Closing, PageHero, PlanTable, QuestionList } from "@/components/marketing/shared"
+import { Closing, PageHero, Plans, PlanTable, QuestionList, SectionHead } from "@/components/marketing/shared"
 import JsonLd from "@/components/marketing/JsonLd"
 import { faqJsonLd, pageTitle } from "@/lib/seo"
 
@@ -18,22 +18,34 @@ export default function PricingPage() {
     <>
       <JsonLd data={faqJsonLd(PRICING_FAQ)} />
       <PageHero
-        formNo="Pricing"
-        purpose="Schedule of plans and limits"
+        eyebrow="Pricing"
         heading="One price for the workspace."
         subtitle="Start free with one page. Pay a flat monthly price when the second deal needs one. Buyers never count toward anything."
         crumbs={[{ name: "Home", path: "/" }, { name: "Pricing", path: "/pricing" }]}
         note="USD, monthly, cancel any time"
       />
-      <section className="mk-page-body" aria-labelledby="page-title">
+      <section className="mk-page-body" aria-label="Plans">
         <div className="mk-container">
-          <PlanTable headingId="page-title" />
+          <Plans />
         </div>
       </section>
-      <section className="mk-part" aria-labelledby="pricing-faq-title">
+      <section className="mk-section" aria-labelledby="compare-title">
         <div className="mk-container">
-          <h2 id="pricing-faq-title" className="mk-h2 mk-mb-6">Terms, written out.</h2>
-          <QuestionList entries={PRICING_FAQ} />
+          <SectionHead id="compare-title" eyebrow="Compare" title="Every limit, side by side.">
+            The same numbers the product enforces. Nothing is hidden behind a sales call.
+          </SectionHead>
+          <PlanTable headingId="compare-title" />
+        </div>
+      </section>
+      <section className="mk-section flush" aria-labelledby="pricing-faq-title">
+        <div className="mk-container">
+          <div className="mk-split">
+            <div className="sticky">
+              <p className="mk-eyebrow">Questions</p>
+              <h2 id="pricing-faq-title" className="mk-h2">Terms, written out.</h2>
+            </div>
+            <QuestionList entries={PRICING_FAQ} />
+          </div>
         </div>
       </section>
       <Closing heading="Start with one page. Pay when you need two." subtitle="No card required. Upgrade or cancel from Settings." />

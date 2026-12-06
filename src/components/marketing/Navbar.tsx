@@ -4,17 +4,18 @@ import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { useEffect, useId, useState } from "react"
 import { APP_NAME } from "@/lib/constants"
+import { BrandMark } from "./BrandMark"
 
 const NAV_LINKS = [
-  { label: "How it reads", href: "/#your-copy" },
+  { label: "How it works", href: "/#analytics" },
   { label: "Features", href: "/features" },
   { label: "Templates", href: "/examples" },
   { label: "Pricing", href: "/pricing" },
 ]
 
 /**
- * Plain sticky header: wordmark, four links, sign in, one button. Under
- * 860px the links fold into a disclosure menu.
+ * Sticky header on a blurred cream bar: brand, four links, sign in, one
+ * button. Under 900px the links fold into a disclosure menu.
  */
 export default function Navbar() {
   const pathname = usePathname()
@@ -29,13 +30,13 @@ export default function Navbar() {
     return () => window.removeEventListener("keydown", onKey)
   }, [open])
 
-  const isCurrent = (href: string) => !href.includes("#") && pathname === href
+  const isCurrent = (href: string) => !href.includes("#") && (pathname === href || pathname.startsWith(`${href}/`))
 
   return (
     <header className="mk-header">
       <div className="mk-container">
         <nav className="mk-nav" aria-label="Main">
-          <Link href="/" className="mk-brand">{APP_NAME}</Link>
+          <Link href="/" className="mk-brand"><BrandMark />{APP_NAME}</Link>
           <div className="mk-nav-links">
             {NAV_LINKS.map((l) => (
               <Link key={l.href} href={l.href} aria-current={isCurrent(l.href) ? "page" : undefined}>{l.label}</Link>

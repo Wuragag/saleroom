@@ -16,12 +16,15 @@ function fmt(s: number): string {
   return `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`
 }
 
+const BADGE: Record<string, string> = { "High Intent": "high", Warm: "warm", Cooling: "cooling" }
+
 /**
- * "Your copy of this visit": the landing page read the way Dealbeam reads a
- * deal page. Each `[data-part]` section is a tab; time accrues only while
- * this browser tab is visible, to whichever part crosses the middle of the
- * viewport; a part counts after MIN_SCORED_TAB_SECONDS; the score and label
- * come from the product's own pure functions (src/lib/engagement-score.ts).
+ * "This visit, scored": the landing page read the way Dealbeam reads a deal
+ * page. Each `[data-part]` section is a tab; time accrues only while this
+ * browser tab is visible, to whichever section crosses the middle of the
+ * viewport; a section counts after MIN_SCORED_TAB_SECONDS; the score and
+ * label come from the product's own pure functions
+ * (src/lib/engagement-score.ts).
  *
  * Nothing is stored or sent: there is no request, cookie or storage here.
  */
@@ -70,30 +73,45 @@ export default function VisitReceipt() {
     durationSeconds: total,
   })
   const label = getIntentLabel(score, false, pricingRead)
+  const longest = Math.max(1, ...read.map((p) => p.seconds))
 
   return (
-    <aside className="mk-receipt" aria-labelledby="receipt-title">
-      <h3 id="receipt-title">Your copy of this visit</h3>
-      <p className="sub">This page, read the way Dealbeam reads a deal page.</p>
+    <aside className="mk-visit" aria-labelledby="visit-title">
+      <div className="mk-visit-head">
+        <div>
+          <h3 id="visit-title">Your visit to this page, scored</h3>
+          <p className="sub">Read the way Dealbeam reads a deal page.</p>
+        </div>
+        <p className="mk-visit-score" aria-label={`Score ${score} out of 100`}>
+          <b>{score}</b>
+          <span>of 100</span>
+        </p>
+      </div>
       <dl aria-live="off">
         {parts.length === 0 ? (
-          <div><dt>Visible time</dt><dd>counting…</dd></div>
+          <div><dt>Visible time</dt><dd><i /><span>…</span></dd></div>
         ) : (
-          parts.map((p) => (
-            <div key={p.id}>
-              <dt>{p.name}</dt>
-              <dd className="mk-tnum">{p.seconds >= MIN_SCORED_TAB_SECONDS ? fmt(p.seconds) : "–"}</dd>
-            </div>
-          ))
+          parts.map((p) => {
+            const counted = p.seconds >= MIN_SCORED_TAB_SECONDS
+            return (
+              <div key={p.id}>
+                <dt>{p.name}</dt>
+                <dd>
+                  <i aria-hidden><b style={{ width: counted ? `${Math.max(6, (p.seconds / longest) * 100)}%` : 0 }} /></i>
+                  <span>{counted ? fmt(p.seconds) : "–"}</span>
+                </dd>
+              </div>
+            )
+          })
         )}
-        <div className="total"><dt>Visible time</dt><dd className="mk-tnum">{fmt(total)}</dd></div>
-        <div><dt>Score</dt><dd className="mk-tnum">{score} / 100</dd></div>
-        <div><dt>Intent</dt><dd>{label}</dd></div>
       </dl>
-      {read.length >= 3 && <span className="mk-stamp" aria-hidden>Read</span>}
+      <div className="mk-visit-total">
+        <span>Visible time <b>{fmt(total)}</b></span>
+        <span className={`mk-badge ${BADGE[label] ?? ""}`}>{label}</span>
+      </div>
       <p className="note">
         Worked out in this browser with the product&apos;s own scoring code. Nothing here is stored or sent.
-        {!pricingRead && " Reading Part 5 counts as reading pricing."}
+        {!pricingRead && " Reading the pricing section counts as reading pricing."}
       </p>
     </aside>
   )

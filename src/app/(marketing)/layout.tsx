@@ -1,5 +1,5 @@
 import type { Metadata } from "next"
-import { Archivo, Courier_Prime } from "next/font/google"
+import { Bricolage_Grotesque, Instrument_Sans } from "next/font/google"
 import Navbar from "@/components/marketing/Navbar"
 import Footer from "@/components/marketing/Footer"
 import JsonLd from "@/components/marketing/JsonLd"
@@ -7,26 +7,15 @@ import { APP_NAME } from "@/lib/constants"
 import { SITE_DESCRIPTION, SITE_URL, organizationJsonLd, webSiteJsonLd } from "@/lib/seo"
 import "./marketing.css"
 
-// Archivo carries all structure (variable width: condensed for display,
-// normal for prose). Courier Prime appears only for values "typed into the
-// form". Both load here so they don't weigh down the app chrome.
-const sans = Archivo({
-  subsets: ["latin"],
-  axes: ["wdth"],
-  variable: "--font-mk-sans",
-  display: "swap",
-})
-const typed = Courier_Prime({
-  subsets: ["latin"],
-  weight: ["400", "700"],
-  variable: "--font-mk-typed",
-  display: "swap",
-})
+// Bricolage Grotesque sets the headings; Instrument Sans carries everything
+// else. Both load here so they don't weigh down the app chrome.
+const display = Bricolage_Grotesque({ subsets: ["latin"], variable: "--font-mk-display", display: "swap" })
+const body = Instrument_Sans({ subsets: ["latin"], variable: "--font-mk-body", display: "swap" })
 
 // All marketing pages are fully static — no server-side data fetching needed.
 export const dynamic = "force-static"
 
-const TITLE = `${APP_NAME}: your buyer gets the page, you keep the copy`
+const TITLE = `${APP_NAME}: send the deal as one page, see who reads it`
 
 /**
  * Site-wide SEO defaults. Pages override title/description/canonical; the
@@ -64,14 +53,14 @@ export const metadata: Metadata = {
 }
 
 /**
- * Marketing visual system ("two copies"): white paper, canary seller's copy,
- * carbon-blue print. Light only; styles live in ./marketing.css.
+ * Marketing visual system: cream canvas, forest-green panels, a lime accent
+ * and the product in window frames. Light only; styles live in ./marketing.css.
  */
 export default function MarketingLayout({ children }: { children: React.ReactNode }) {
   return (
     <>
       <JsonLd data={[organizationJsonLd(), webSiteJsonLd()]} />
-      <div className={`mk-root ${sans.variable} ${typed.variable}`}>
+      <div className={`mk-root ${display.variable} ${body.variable}`}>
         <a href="#main" className="mk-skip">Skip to content</a>
         <Navbar />
         <main id="main">{children}</main>

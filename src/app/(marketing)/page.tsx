@@ -1,19 +1,47 @@
 /**
  * Dealbeam: marketing landing page (/).
  *
- * Built as a paper form in two copies (see marketing.css): the hero puts the
- * buyer's page over the seller's canary copy, then numbered Parts walk the
- * product. Every screenshot is the real product with a demo workspace; every
- * number is pinned to the code by src/lib/__tests__/marketing-claims.test.ts.
+ * A centred hero with the product in one window (buyer's view / your view),
+ * then the product walked in sections: the buyer's page, your analytics, the
+ * deal, writing it, pricing, what isn't built, questions. Every screenshot is
+ * the real product with a demo workspace; every number is pinned to the code
+ * by src/lib/__tests__/marketing-claims.test.ts. Sections carry `data-part`
+ * so the closing card (VisitReceipt) can score this visit the product's way.
  * Structured data: SoftwareApplication (with offers) + FAQPage; Organization
  * and WebSite come from the layout.
  */
 import type { Metadata } from "next"
 import Link from "next/link"
+import {
+  ArrowRight,
+  BellRing,
+  Check,
+  CircleSlash,
+  Columns3,
+  FileText,
+  FileUp,
+  Forward,
+  Hash,
+  KeyRound,
+  LayoutPanelTop,
+  Link2,
+  Link2Off,
+  ListChecks,
+  Mail,
+  MessagesSquare,
+  MousePointerClick,
+  PenLine,
+  Smartphone,
+  Sunrise,
+  UserPlus,
+  Video,
+  type LucideIcon,
+} from "lucide-react"
+import ArtImage from "@/components/marketing/ArtImage"
+import HeroStage from "@/components/marketing/HeroStage"
 import JsonLd from "@/components/marketing/JsonLd"
-import CopySheets from "@/components/marketing/CopySheets"
 import VisitReceipt from "@/components/marketing/VisitReceipt"
-import { FormBar, PartLabel, PlanTable, QuestionList, Shot, Transcript } from "@/components/marketing/shared"
+import { Plans, QuestionList, SectionHead, Shot, Transcript } from "@/components/marketing/shared"
 import {
   ALERT_CHANNELS,
   ALERTS,
@@ -22,6 +50,7 @@ import {
   DEAL,
   FEATURE_LIST_FOR_SCHEMA,
   HERO,
+  HERO_FACTS,
   INTENT_ROWS,
   LANDING_FAQ,
   NOT_BUILT,
@@ -36,6 +65,12 @@ import { faqJsonLd, softwareApplicationJsonLd } from "@/lib/seo"
 export const metadata: Metadata = {
   alternates: { canonical: "/" },
 }
+
+/** Icons run parallel to the data arrays they sit beside. */
+const BUYER_ICONS: LucideIcon[] = [Link2, Smartphone, LayoutPanelTop, ListChecks, KeyRound, Link2Off, Video]
+const ALERT_ICONS: LucideIcon[] = [BellRing, MousePointerClick, Forward, UserPlus, Sunrise]
+const WAY_ICONS: LucideIcon[] = [PenLine, FileUp, MessagesSquare]
+const BADGE_CLASS: Record<string, string> = { "High Intent": "high", Warm: "warm", Cooling: "cooling" }
 
 export default function MarketingPage() {
   return (
@@ -53,85 +88,102 @@ export default function MarketingPage() {
       {/* ── Hero ─────────────────────────────────────────────────────── */}
       <section className="mk-hero" aria-labelledby="hero-title">
         <div className="mk-container">
-          <FormBar left={HERO.formNo} middle={HERO.formTitle} right={HERO.formNote} />
-          <h1 id="hero-title" className="mk-display mk-hero-title">
-            {HERO.title.map((line) => <span key={line}>{line}</span>)}
-          </h1>
-          <div className="mk-hero-body">
+          <div className="mk-hero-copy">
+            <Link href="/features/assistants" className="mk-pill">
+              <b>Connector</b>Works inside Claude and ChatGPT<ArrowRight aria-hidden />
+            </Link>
+            <h1 id="hero-title" className="mk-display mk-hero-title">
+              <span>{HERO.title[0]}</span>
+              <span className="mk-accent">{HERO.title[1]}</span>
+            </h1>
             <p className="mk-lead">{HERO.lead}</p>
             <div className="mk-cta">
-              <Link href={HERO.cta.href} className="mk-btn">{HERO.cta.label}</Link>
-              <ul className="mk-terms">{HERO.terms.map((t) => <li key={t}>{t}</li>)}</ul>
+              <Link href={HERO.cta.href} className="mk-btn">{HERO.cta.label}<ArrowRight aria-hidden /></Link>
+              <Link href={HERO.secondary.href} className="mk-btn ghost">{HERO.secondary.label}</Link>
             </div>
+            <ul className="mk-terms">{HERO.terms.map((t) => <li key={t}><Check aria-hidden />{t}</li>)}</ul>
           </div>
-          <CopySheets />
+          <HeroStage />
         </div>
-      </section>
-
-      {/* ── Part 1: the buyer's copy ─────────────────────────────────── */}
-      <section id="buyers-copy" data-part="1. The buyer's copy" className="mk-part" aria-labelledby="p1-title">
-        <div className="mk-container">
-          <PartLabel n={1}>The buyer&apos;s copy</PartLabel>
-          <div className="mk-part-intro">
-            <h2 id="p1-title" className="mk-h2">It opens like a web&nbsp;page, because it is one.</h2>
-            <p className="mk-body">
-              Your buyer gets one link on your brand. No attachment to download, no portal to sign up for, nothing that
-              goes out of date in someone&apos;s inbox. Edit the page and every reader sees the current version.
-            </p>
-          </div>
-          <div className="mk-split wide-left stretch">
-            <dl className="mk-fields">
-              {BUYER_FIELDS.map((f, i) => (
-                <div key={f.label} className={`mk-field${i === BUYER_FIELDS.length - 1 ? " full" : ""}`}>
-                  <dt><span>{i + 1}</span>{f.label}</dt>
-                  <dd>{f.value}</dd>
-                </div>
+        <div className="mk-hero-base">
+          <div className="mk-container">
+            <dl className="mk-facts">
+              {HERO_FACTS.map((f) => (
+                <div key={f.label}><dt>{f.value}</dt><dd>{f.label}</dd></div>
               ))}
             </dl>
-            <Shot
-              phone
-              fig="1"
-              image={SHOTS.buyerPhone}
-              sizes="340px"
-              alt="The Northwind proposal on a phone: the seller's green band with the title, a contact card for Ana Ortega with an Email button, the next step (IT security review, due Dec 9), plan progress at 50% and the target close date."
-              caption="The top of the page on a phone: who to contact, the next step, and how far the plan has got."
-            />
           </div>
         </div>
       </section>
 
-      {/* ── Part 2: your copy ────────────────────────────────────────── */}
-      <section id="your-copy" data-part="2. Your copy" className="mk-part canary" aria-labelledby="p2-title">
+      {/* ── The buyer's page ─────────────────────────────────────────── */}
+      <section id="buyer-page" data-part="The buyer's page" className="mk-section" aria-labelledby="buyer-title">
         <div className="mk-container">
-          <PartLabel n={2}>Your copy</PartLabel>
-          <div className="mk-part-intro">
-            <h2 id="p2-title" className="mk-h2 mk-carbon-text">Every read, counted the strict way.</h2>
-            <p className="mk-body">
-              Your copy shows each person who opened the page, how long they spent on each tab, how far they scrolled,
-              and whether they came back. The rules below decide what counts. They are the product&apos;s rules, printed
-              here in full.
-            </p>
+          <SectionHead id="buyer-title" eyebrow="For your buyer" title={<>It opens like a web&nbsp;page, because it is one.</>}>
+            Your buyer gets one link on your brand. No attachment to download, no portal to sign up for, nothing that
+            goes out of date in someone&apos;s inbox. Edit the page and every reader sees the current version.
+          </SectionHead>
+          <div className="mk-bento">
+            <figure className="mk-bento-phone">
+              <figcaption>
+                <strong>The top of the page, on a phone</strong>
+                Who to contact, the next step, and how far the plan has got.
+              </figcaption>
+              <div className="mk-phone">
+                <div>
+                  <ArtImage
+                    image={SHOTS.buyerPhone}
+                    sizes="310px"
+                    alt="The Northwind proposal on a phone: the seller's green band with the title, a contact card for Ana Ortega with an Email button, the next step (IT security review, due Dec 9), plan progress at 50% and the target close date."
+                  />
+                </div>
+              </div>
+            </figure>
+            <div className="mk-bento-cards">
+              {BUYER_FIELDS.map((f, i) => {
+                const Icon = BUYER_ICONS[i]
+                return (
+                  <div key={f.label} className={`mk-card${i === 2 ? " wide" : ""}`}>
+                    <span className="mk-icon"><Icon aria-hidden /></span>
+                    <div>
+                      <h3>{f.label}</h3>
+                      <p>{f.value}</p>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
           </div>
+        </div>
+      </section>
+
+      {/* ── Your analytics ───────────────────────────────────────────── */}
+      <section id="analytics" data-part="Your analytics" className="mk-panel" aria-labelledby="analytics-title">
+        <div className="mk-container">
+          <SectionHead id="analytics-title" eyebrow="For you" title={<>Every read, counted <span className="mk-accent">the strict way.</span></>}>
+            You see each person who opened the page, how long they spent on each tab, how far they scrolled, and whether
+            they came back. The rules below decide what counts. They are the product&apos;s rules, printed here in full.
+          </SectionHead>
 
           <Shot
-            fig="2"
             image={SHOTS.visitors}
+            bar="Dealbeam · Northwind proposal · Analytics"
             alt="Dealbeam buyer analytics for the Northwind page: section engagement per tab, a summary of 5 visitors, 2 returning, 1 high intent, and a visitor table with Maya Chen expanded to show her per-tab reading and three sessions."
             caption="The Northwind proposal, nine days after it was sent. Maya Chen's row is open."
           />
 
-          <div className="mk-split mk-mt-7">
-            <div>
-              <h3 className="mk-h3 mk-mb-4">What counts as reading</h3>
+          <div className="mk-grid-12" style={{ marginTop: "var(--s-8)" }}>
+            <div className="mk-card pad-lg mk-span-7">
+              <h3>What counts as reading</h3>
               <ol className="mk-rules">
                 {COUNTING_RULES.map((r) => (
                   <li key={r.title}><strong>{r.title}</strong><span>{r.body}</span></li>
                 ))}
               </ol>
             </div>
-            <div id="score">
-              <table className="mk-ledger">
-                <caption>How a visit is scored</caption>
+            <div id="score" className="mk-card pad-lg mk-span-5">
+              <h3>How a visit is scored</h3>
+              <table className="mk-score">
                 <thead><tr><th scope="col">Signal</th><th scope="col" className="pts">Points</th></tr></thead>
                 <tbody>
                   {SCORE_ROWS.map((r) => (
@@ -139,138 +191,168 @@ export default function MarketingPage() {
                   ))}
                 </tbody>
               </table>
-              <p className="mk-footnote">{SCORE_FOOTNOTE}</p>
-              <table className="mk-ledger mk-mt-6">
-                <caption>What the label means</caption>
-                <tbody>
-                  {INTENT_ROWS.map((r) => (
-                    <tr key={r.label}><th scope="row">{r.label}</th><td className="rule">{r.rule}</td></tr>
-                  ))}
-                </tbody>
-              </table>
+              <p className="mk-foot">{SCORE_FOOTNOTE}</p>
+            </div>
+            <div className="mk-labels">
+              {INTENT_ROWS.map((r) => (
+                <div key={r.label} className="mk-card">
+                  <span className={`mk-badge ${BADGE_CLASS[r.label] ?? ""}`}>{r.label}</span>
+                  <p>{r.rule}</p>
+                </div>
+              ))}
             </div>
           </div>
-
-          <div className="mk-part-intro sub mk-mt-7">
-            <h3 className="mk-h3">What reaches you without opening the app</h3>
-            <p className="mk-body">{ALERT_CHANNELS}</p>
-          </div>
-          <dl className="mk-rows two-up">
-            {ALERTS.map((a) => (
-              <div key={a.when}><dt>{a.when}</dt><dd>{a.what}</dd></div>
-            ))}
-          </dl>
         </div>
       </section>
 
-      {/* ── Part 3: the deal ─────────────────────────────────────────── */}
-      <section id="deal" data-part="3. The deal" className="mk-part" aria-labelledby="p3-title">
+      {/* ── Alerts ───────────────────────────────────────────────────── */}
+      <section className="mk-section" aria-labelledby="alerts-title">
         <div className="mk-container">
-          <PartLabel n={3}>The deal</PartLabel>
-          <div className="mk-part-intro">
-            <h2 id="p3-title" className="mk-h2">{DEAL.title}</h2>
-            <p className="mk-body">{DEAL.body[0]}</p>
+          <div className="mk-split">
+            <div className="sticky">
+              <p className="mk-eyebrow">Alerts</p>
+              <h2 id="alerts-title" className="mk-h2">What reaches you without opening the app.</h2>
+              <p className="mk-lead">{ALERT_CHANNELS}</p>
+              <div className="mk-channels">
+                <span className="mk-chip"><Mail aria-hidden />Email</span>
+                <span className="mk-chip"><Hash aria-hidden />Slack webhook</span>
+                <span className="mk-chip"><Sunrise aria-hidden />Daily digest</span>
+              </div>
+            </div>
+            <dl className="mk-list">
+              {ALERTS.map((a, i) => {
+                const Icon = ALERT_ICONS[i]
+                return (
+                  <div key={a.when}>
+                    <span className="mk-icon"><Icon aria-hidden /></span>
+                    <div><dt>{a.when}</dt><dd>{a.what}</dd></div>
+                  </div>
+                )
+              })}
+            </dl>
           </div>
+        </div>
+      </section>
+
+      {/* ── The deal ─────────────────────────────────────────────────── */}
+      <section id="deal" data-part="The deal" className="mk-section flush" aria-labelledby="deal-title">
+        <div className="mk-container">
+          <SectionHead id="deal-title" eyebrow="The deal" title={DEAL.title}>{DEAL.body[0]}</SectionHead>
           <Shot
-            fig="3"
             image={DEAL.image}
             alt={DEAL.imageAlt}
+            bar="Dealbeam · Deals · Northwind Logistics"
             caption="The Northwind deal: four of four stakeholders engaged, three of six plan steps done."
           />
-          <div className="mk-split mk-mt-6">
-            <p className="mk-body">{DEAL.body[1]}</p>
-            <p className="mk-body">{DEAL.limits}</p>
+          <div className="mk-notes">
+            <div className="mk-card">
+              <span className="mk-icon"><FileText aria-hidden /></span>
+              <div><h3>AI deal brief</h3><p>{DEAL.body[1]}</p></div>
+            </div>
+            <div className="mk-card">
+              <span className="mk-icon"><Columns3 aria-hidden /></span>
+              <div><h3>Keep your CRM</h3><p>{DEAL.limits}</p></div>
+            </div>
           </div>
         </div>
       </section>
 
-      {/* ── Part 4: writing it ───────────────────────────────────────── */}
-      <section id="writing" data-part="4. Writing it" className="mk-part" aria-labelledby="p4-title">
+      {/* ── Writing it ───────────────────────────────────────────────── */}
+      <section id="writing" data-part="Writing it" className="mk-section flush" aria-labelledby="writing-title">
         <div className="mk-container">
-          <PartLabel n={4}>Writing it</PartLabel>
-          <div className="mk-part-intro">
-            <h2 id="p4-title" className="mk-h2">Start from what you already have.</h2>
-            <p className="mk-body">Call notes, last quarter&apos;s PDF, or a sentence. Whatever you start from, you end up with a page you can edit block by block.</p>
-          </div>
+          <SectionHead id="writing-title" eyebrow="Writing it" title="Start from what you already have.">
+            Call notes, last quarter&apos;s PDF, or a sentence. Whatever you start from, you end up with a page you can
+            edit block by block.
+          </SectionHead>
           <div className="mk-ways">
-            {WAYS_IN.map((w, i) => (
-              <div key={w.title}>
-                <span className="n">{String.fromCharCode(97 + i)}.</span>
-                <h3 className="mk-h3">{w.title}</h3>
-                <p className="mk-body">{w.body}</p>
-              </div>
-            ))}
+            {WAYS_IN.map((w, i) => {
+              const Icon = WAY_ICONS[i]
+              return (
+                <div key={w.title} className="mk-card">
+                  <div className="top">
+                    <span className="mk-icon"><Icon aria-hidden /></span>
+                    <span className="step">{i + 1} of {WAYS_IN.length}</span>
+                  </div>
+                  <h3>{w.title}</h3>
+                  <p>{w.body}</p>
+                </div>
+              )
+            })}
           </div>
-          <div className="mk-split wide-right">
+          <div className="mk-assist">
             <div>
-              <h3 className="mk-h3">From a chat with your assistant</h3>
-              <p className="mk-body mk-mt-3">
+              <p className="mk-eyebrow">Claude and ChatGPT</p>
+              <h3 className="mk-h2" style={{ fontSize: "clamp(28px, 3vw, 40px)" }}>From a chat with your assistant.</h3>
+              <p className="mk-body">
                 Dealbeam runs an MCP server with its own sign-in, so it installs as a connector in claude.ai and ChatGPT,
                 or with a personal key in Claude Code and Cursor. The assistant can read and write what you can, and no
                 more. It can&apos;t delete, change billing or set passwords, and it can&apos;t email someone new until you
                 say yes.
               </p>
+              <Link href="/features/assistants" className="mk-btn ghost small">How the connector works<ArrowRight aria-hidden /></Link>
             </div>
             <Transcript />
           </div>
         </div>
       </section>
 
-      {/* ── Part 5: price ────────────────────────────────────────────── */}
-      <section id="price" data-part="5. Price" data-pricing="true" className="mk-part" aria-labelledby="p5-title">
+      {/* ── Pricing ──────────────────────────────────────────────────── */}
+      <section id="pricing" data-part="Pricing" data-pricing="true" className="mk-section flush" aria-labelledby="pricing-title">
         <div className="mk-container">
-          <PartLabel n={5}>Price</PartLabel>
-          <div className="mk-part-intro">
-            <h2 id="p5-title" className="mk-h2">One price for the workspace. Nothing per seat.</h2>
-            <p className="mk-body">
-              Start on Free with one page. Pay when the second deal needs one. Every plan gets the full buyer analytics;
-              the paid plans add pages, people and the badge removal.
-            </p>
-          </div>
-          <PlanTable headingId="p5-title" />
+          <SectionHead id="pricing-title" eyebrow="Pricing" layout="center" title="One price for the workspace. Nothing per seat.">
+            Start on Free with one page. Pay when the second deal needs one. Every plan gets the full buyer analytics;
+            the paid plans add pages, people and the badge removal.
+          </SectionHead>
+          <Plans />
         </div>
       </section>
 
-      {/* ── Part 6: not built ────────────────────────────────────────── */}
-      <section id="not-built" data-part="6. Not built yet" className="mk-part rose" aria-labelledby="p6-title">
+      {/* ── Not built ────────────────────────────────────────────────── */}
+      <section id="not-built" data-part="Not built yet" className="mk-panel sand" aria-labelledby="notbuilt-title">
         <div className="mk-container">
-          <PartLabel n={6}>Not on this form</PartLabel>
-          <div className="mk-part-intro">
-            <h2 id="p6-title" className="mk-h2">What Dealbeam doesn&apos;t do yet.</h2>
-            <p className="mk-body">If one of these decides it for you, better to know now than in week two.</p>
-          </div>
+          <SectionHead id="notbuilt-title" eyebrow="Straight answers" title="What Dealbeam doesn&rsquo;t do yet.">
+            If one of these decides it for you, better to know now than in week two.
+          </SectionHead>
           <dl className="mk-notbuilt">
             {NOT_BUILT.map((n) => (
-              <div key={n.item}><dt>{n.item}</dt><dd>{n.detail}</dd></div>
+              <div key={n.item}><dt><CircleSlash aria-hidden />{n.item}</dt><dd>{n.detail}</dd></div>
             ))}
           </dl>
         </div>
       </section>
 
-      {/* ── Part 7: questions ────────────────────────────────────────── */}
-      <section id="questions" data-part="7. Questions" className="mk-part" aria-labelledby="p7-title">
+      {/* ── Questions ────────────────────────────────────────────────── */}
+      <section id="questions" data-part="Questions" className="mk-section" aria-labelledby="questions-title">
         <div className="mk-container">
-          <PartLabel n={7}>Questions</PartLabel>
-          <h2 id="p7-title" className="mk-h2 mk-mb-6">Asked before you buy.</h2>
-          <QuestionList entries={LANDING_FAQ} />
+          <div className="mk-split">
+            <div className="sticky">
+              <p className="mk-eyebrow">Questions</p>
+              <h2 id="questions-title" className="mk-h2">Asked before you buy.</h2>
+              <p className="mk-lead">Short answers. The longer ones are on the pricing and feature pages.</p>
+            </div>
+            <QuestionList entries={LANDING_FAQ} />
+          </div>
         </div>
       </section>
 
-      {/* ── Close: the last call to action + the visit receipt ─────────────────────── */}
-      <section className="mk-part" aria-labelledby="close-title">
-        <div className="mk-container">
-          <div className="mk-close">
-            <div>
-              <h2 id="close-title" className="mk-h1">Send the next proposal as a page.</h2>
-              <p className="mk-lead mk-mt-5">
-                The Free plan has no time limit. Your buyer will never be asked to sign up for anything.
-              </p>
-              <div className="mk-cta mk-mt-6">
-                <Link href={HERO.cta.href} className="mk-btn">{HERO.cta.label}</Link>
-                <ul className="mk-terms">{HERO.terms.map((t) => <li key={t}>{t}</li>)}</ul>
+      {/* ── Close: the last call to action + this visit, scored ───────── */}
+      <section className="mk-closing" aria-labelledby="close-title">
+        <div className="mk-panel">
+          <div className="mk-container" style={{ display: "block", textAlign: "left" }}>
+            <div className="mk-close">
+              <div>
+                <h2 id="close-title" className="mk-h1">Send the next proposal as a page.</h2>
+                <p className="mk-lead">
+                  The Free plan has no time limit. Your buyer will never be asked to sign up for anything.
+                </p>
+                <div className="mk-cta">
+                  <Link href={HERO.cta.href} className="mk-btn lime">{HERO.cta.label}<ArrowRight aria-hidden /></Link>
+                  <Link href="/pricing" className="mk-btn on-dark">See pricing</Link>
+                </div>
+                <ul className="mk-terms">{HERO.terms.map((t) => <li key={t}><Check aria-hidden />{t}</li>)}</ul>
               </div>
+              <VisitReceipt />
             </div>
-            <VisitReceipt />
           </div>
         </div>
       </section>

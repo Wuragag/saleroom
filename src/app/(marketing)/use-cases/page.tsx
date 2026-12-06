@@ -1,4 +1,6 @@
 import type { Metadata } from "next"
+import Link from "next/link"
+import { ArrowRight } from "lucide-react"
 import { USE_CASES } from "@/data/marketing/use-cases"
 import { Closing, PageHero } from "@/components/marketing/shared"
 import { pageTitle } from "@/lib/seo"
@@ -16,34 +18,31 @@ export default function UseCasesPage() {
   return (
     <>
       <PageHero
-        formNo="Use cases"
-        purpose="Schedule of pages, by the job they do"
+        eyebrow="Use cases"
         heading="What people send, and what comes back."
-        subtitle="The same page works from the first proposal to the renewal. What changes is the tabs, and the question your copy answers."
+        subtitle="The same page works from the first proposal to the renewal. What changes is the tabs, and the question the analytics answer."
         crumbs={[{ name: "Home", path: "/" }, { name: "Use cases", path: "/use-cases" }]}
-        note={`${USE_CASES.length} entries`}
       />
       <section className="mk-page-body" aria-label="Use cases">
         <div className="mk-container">
-          <ol className="mk-index">
-            {USE_CASES.map((uc, i) => (
-              <li key={uc.title}>
-                <article className="mk-index-row">
-                  <span className="n">{String(i + 1).padStart(2, "0")}</span>
-                  <div>
-                    <h2 className="mk-h3">{uc.title}</h2>
-                    <p className="mk-small">{uc.who}</p>
-                  </div>
-                  <div className="desc">
-                    <p>{uc.description}</p>
-                    <span className="meta">Your copy tells you: {uc.learn}</span>
-                    <span className="meta quiet">Tabs: {uc.tabs.join(" · ")}</span>
-                  </div>
-                  <span />
-                </article>
-              </li>
+          <div className="mk-tiles three">
+            {USE_CASES.map((uc) => (
+              <article key={uc.title} className="mk-tile plain">
+                <div className="mk-tile-body">
+                  <span className="mk-tile-kind">{uc.who}</span>
+                  <h2>{uc.title}</h2>
+                  <p>{uc.description}</p>
+                  <p className="mk-tile-learn"><b>You learn</b>{uc.learn}</p>
+                  <ul className="mk-tabs" aria-label="Typical tabs">{uc.tabs.map((t) => <li key={t}>{t}</li>)}</ul>
+                </div>
+              </article>
             ))}
-          </ol>
+            <Link href="/examples" className="mk-tile cta">
+              <h2>Start any of these from a template.</h2>
+              <p>Eight templates ship with the tabs a buyer expects. A blank page covers everything else.</p>
+              <span className="mk-tile-more">See the templates<ArrowRight aria-hidden /></span>
+            </Link>
+          </div>
         </div>
       </section>
       <Closing heading="Pick one and send it this week." subtitle="Your first page is free. No card required." />

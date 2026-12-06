@@ -1,11 +1,12 @@
 import Link from "next/link"
 import { APP_NAME } from "@/lib/constants"
+import { BrandMark } from "./BrandMark"
 
 const COLS: { title: string; links: { label: string; href: string }[] }[] = [
   {
     title: "Product",
     links: [
-      { label: "How it reads", href: "/#your-copy" },
+      { label: "How it works", href: "/#analytics" },
       { label: "Features", href: "/features" },
       { label: "Templates", href: "/examples" },
       { label: "Use cases", href: "/use-cases" },
@@ -46,9 +47,9 @@ export default function Footer() {
       <div className="mk-container">
         <div className="mk-footer-cols">
           <div className="mk-footer-col brand">
-            <Link href="/" className="mk-brand">{APP_NAME}</Link>
+            <Link href="/" className="mk-brand"><BrandMark />{APP_NAME}</Link>
             <p className="mk-small">
-              Deal pages in two copies. One goes to the buyer, one stays with you.
+              The deal as one page for your buyer, and a clear record of who read it for you.
             </p>
           </div>
           {COLS.map((col) => (

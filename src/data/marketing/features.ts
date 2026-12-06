@@ -3,10 +3,10 @@
  *
  * Everything listed here is built and documented in docs/FEATURES.md. What
  * isn't built (CRM sync, a Slack app, webhooks, SSO) is listed on the landing
- * page under "Not on this form", never implied here.
+ * page under "What Dealbeam doesn't do yet", never implied here.
  *
- * Screens come from SHOTS (./shots.ts): seller-side screens print as the
- * carbon copy, and each has a phone-width capture for small screens.
+ * Screens come from SHOTS (./shots.ts); each has a phone-width capture for
+ * small screens.
  */
 
 import { SHOTS, type ShotImage } from "./shots"

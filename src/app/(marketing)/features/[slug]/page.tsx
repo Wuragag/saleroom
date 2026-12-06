@@ -1,6 +1,7 @@
 import type { Metadata } from "next"
 import { notFound } from "next/navigation"
 import Link from "next/link"
+import { ArrowRight, Check } from "lucide-react"
 import { FEATURES } from "@/data/marketing/features"
 import { Closing, PageHero, Shot, Transcript } from "@/components/marketing/shared"
 import { pageTitle } from "@/lib/seo"
@@ -32,9 +33,10 @@ export default async function FeatureDetailPage({ params }: { params: Promise<{ 
   return (
     <>
       <PageHero
-        formNo={`Feature ${index + 1} of ${FEATURES.length}`}
+        eyebrow="Features"
         heading={feature.detailHeading}
         subtitle={feature.description}
+        note={`Feature ${index + 1} of ${FEATURES.length}`}
         crumbs={[
           { name: "Home", path: "/" },
           { name: "Features", path: "/features" },
@@ -44,27 +46,23 @@ export default async function FeatureDetailPage({ params }: { params: Promise<{ 
       <section className="mk-page-body" aria-labelledby="detail-title">
         <div className="mk-container">
           {feature.image ? (
-            <Shot image={feature.image} alt={feature.image.alt} fig="1" caption={feature.caption} priority />
+            <Shot image={feature.image} alt={feature.image.alt} bar={`Dealbeam · ${feature.title}`} caption={feature.caption} priority />
           ) : (
-            <Transcript fig="1" caption={feature.caption} />
+            <Transcript caption={feature.caption} />
           )}
           <div className="mk-detail">
             <div>
-              <h2 id="detail-title" className="mk-h3">How it works</h2>
+              <h2 id="detail-title" className="mk-h2">How it works</h2>
               {feature.detailBody.map((p) => <p key={p} className="mk-body">{p}</p>)}
             </div>
-            <div>
-              <h2 className="mk-h3">What&apos;s included</h2>
-              <ul className="mk-checklist">{feature.highlights.map((h) => <li key={h}>{h}</li>)}</ul>
+            <div className="mk-card pad-lg">
+              <h3>What&apos;s included</h3>
+              <ul className="mk-checklist">{feature.highlights.map((h) => <li key={h}><Check aria-hidden />{h}</li>)}</ul>
             </div>
           </div>
-        </div>
-      </section>
-      <section className="mk-next" aria-label="Next feature">
-        <div className="mk-container">
-          <p className="mk-eyebrow">Next</p>
-          <Link href={`/features/${next.slug}`}>
-            <span className="mk-h2">{next.title} →</span>
+          <Link href={`/features/${next.slug}`} className="mk-next">
+            <span><small>Next feature</small><b>{next.title}</b></span>
+            <ArrowRight aria-hidden />
           </Link>
         </div>
       </section>

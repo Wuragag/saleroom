@@ -6,7 +6,7 @@ export interface UseCase {
   title: string
   who: string
   description: string
-  /** What the seller's copy tells them for this kind of page. */
+  /** What the analytics tell the seller for this kind of page. */
   learn: string
   tabs: string[]
 }

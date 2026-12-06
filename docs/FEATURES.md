@@ -681,49 +681,54 @@ API under [`/api/admin/`](../src/app/api/admin/). Helpers:
 Public, statically-rendered marketing pages under
 [`src/app/(marketing)/`](../src/app/(marketing)/), styled by
 [`marketing.css`](../src/app/(marketing)/marketing.css), independent of the
-app-chrome tokens. The site is drawn as a **paper form in two copies**: white
-paper for the buyer's copy, canary (`#FFF1A8`) with carbon-blue ink for the
-seller's copy, a rose sheet for what isn't built. Square corners, ruled boxes,
-no shadows or gradients; Archivo (width axis) for type, Courier Prime for
-"typed" values. Light only.
+app-chrome tokens. The look: a warm cream canvas, deep forest-green panels
+with one lime accent, white cards with soft shadows and large radii, and the
+real product shown in rounded window frames. The greens are taken from the
+deal room buyers open, so screenshots and site read as one. Bricolage
+Grotesque for headings, Instrument Sans for everything else. Light only.
 
-- **Landing page** — a form bar and two-line headline, then the two copies as
-  stacked sheets ([`CopySheets.tsx`](../src/components/marketing/CopySheets.tsx),
-  WAI-ARIA tabs; the seller's screenshot is printed in carbon via a CSS blend).
-  Seven numbered Parts: the buyer's copy, your copy (the counting rules, the
-  score table and the intent labels printed in full, plus alerts), the deal,
-  writing it (editor / AI Write / MCP transcript), price, *Not on this form*
-  (the roadmap below) and questions. It closes with a visit receipt
+- **Landing page** — a centred hero with one product window and a view switch
+  ([`HeroStage.tsx`](../src/components/marketing/HeroStage.tsx), WAI-ARIA
+  tabs: *What your buyer opens* / *What you see*), standing on a green base
+  with four product facts read from the code (`HERO_FACTS`). Then: the
+  buyer's page (phone capture + what's on it), your analytics on a green
+  panel (the counting rules, the score table and the intent labels printed in
+  full), alerts, the deal, writing it (editor / AI Write / MCP transcript),
+  pricing cards, *What Dealbeam doesn't do yet* (the roadmap below) and
+  questions. It closes with a card
   ([`VisitReceipt.tsx`](../src/components/marketing/VisitReceipt.tsx)) that
   scores the reader's own visit in the browser with the product's
   `computeSessionScore` / `getIntentLabel` and `createVisibleTimeTracker`;
   nothing is stored or sent.
-- **Features** index + seven detail pages, **Pricing** (one table, every limit
-  written out, plus per-seat math), **Use cases**, **Templates** (`/examples`)
-  and the legal pages, all with the same form-bar header
-  ([`shared.tsx`](../src/components/marketing/shared.tsx)).
+- **Features** index (tiles with a screenshot each) + seven detail pages,
+  **Pricing** (plan cards, the rows every plan shares, per-seat math, then
+  every limit side by side), **Use cases**, **Templates** (`/examples`) and
+  the legal pages, built from the shared pieces in
+  [`shared.tsx`](../src/components/marketing/shared.tsx) (`PageHero`,
+  `SectionHead`, `Shot`, `Plans`, `PlanTable`, `QuestionList`, `Closing`).
 - **Screenshots are the product** (WebP in `public/marketing/`), taken from a
   demo workspace; no drawn mock-ups. They are registered once in
-  [`shots.ts`](../src/data/marketing/shots.ts): every seller-side screen is
-  marked `carbon` and prints as carbon blue on a canary frame, the buyer's
-  page stays in its own colours, and each screen has a phone-width capture
-  that [`ArtImage.tsx`](../src/components/marketing/ArtImage.tsx) serves
-  under 720px (`<picture>` through the Next image optimizer). The assistants
-  feature page shows the connector transcript instead of a screen. When a
-  screenshot is replaced, give the file a new name so cached copies of the
-  old one aren't served.
-- **Style tokens** — `marketing.css` sets five text sizes under the fluid
-  headings (13 / 15 / 17 / 20 / 28px), weights 400 / 700 / 800, an eight-step
-  spacing scale (4 → 96px), two button heights (56 / 40px) and two rule
-  weights per surface (`--head` over a group, `--row` between rows; dotted
-  only on the receipt and the transcript). New marketing UI uses these
-  rather than new values or inline styles.
+  [`shots.ts`](../src/data/marketing/shots.ts); each screen has a phone-width
+  capture that [`ArtImage.tsx`](../src/components/marketing/ArtImage.tsx)
+  serves under 720px (`<picture>` through the Next image optimizer). The
+  assistants feature page shows the connector transcript instead of a
+  screen. When a screenshot is replaced, give the file a new name so cached
+  copies of the old one aren't served.
+- **Style tokens** — `marketing.css` defines the palette (`--bg`, `--forest`,
+  `--lime`, `--green`, `--mint`, `--sand`, three ink levels), four radii
+  (10 / 16 / 24 / 32px), three shadows, a nine-step spacing scale
+  (4 → 96px), text sizes (13 / 15 / 17px plus fluid lead and headings) and
+  two button heights (52 / 40px, pill-shaped). New marketing UI uses these
+  rather than new values. Resets sit in `:where()` so component rules always
+  win.
 - **Claims are pinned to the code** —
   [`marketing-claims.test.ts`](../src/lib/__tests__/marketing-claims.test.ts)
   fails when the score weights, intent thresholds, per-tab minimum,
   `PLAN_LIMITS`, MCP tool names/count or seeded template tabs drift from what
   the site prints.
-- **Motion** — none beyond the sheet swap and hover states; honours
+- **Motion** — a short rise on the hero, a cross-fade on the view switch,
+  hover lifts, and sections easing in on scroll where the browser supports
+  scroll-driven animations (CSS only). All of it is off under
   `prefers-reduced-motion`.
 - **SEO / GEO** — `metadataBase` + canonical / OpenGraph / Twitter metadata,
   a generated social card ([`opengraph-image.tsx`](../src/app/(marketing)/opengraph-image.tsx)),
