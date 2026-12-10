@@ -5,28 +5,21 @@ import {
   Users,
   Clock,
   RefreshCw,
-  Flame,
-  Sun,
-  Snowflake,
-  TrendingDown,
   Check,
   Minus,
   ChevronRight,
   Layers,
   Video,
-  type LucideIcon,
 } from "lucide-react";
 import type {
   BuyerVisitorRow,
   SectionEngagement,
   BuyerSessionSummary,
   BuyerAnalyticsSummary,
-  IntentLabel,
 } from "@/types";
 import { formatDuration } from "@/lib/format-utils";
-import { INTENT_BADGE_VARIANT, INTENT_DESCRIPTION } from "@/lib/intent-display";
 import { Avatar } from "@/components/ui/avatar";
-import { Badge } from "@/components/ui/badge";
+import { IntentBadge } from "@/components/intent-badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { SessionReplayPlayer } from "@/components/session-replay-player";
@@ -36,26 +29,6 @@ interface BuyerAnalyticsPanelProps {
 }
 
 type Range = "7d" | "30d" | "all";
-
-function IntentBadge({ intent }: { intent: BuyerVisitorRow["intent"] }) {
-  const icons: Record<IntentLabel, LucideIcon> = {
-    "High Intent": Flame,
-    Warm: Sun,
-    Cooling: TrendingDown,
-    Cold: Snowflake,
-  };
-  const Icon = icons[intent] ?? Snowflake;
-  return (
-    <Badge
-      variant={INTENT_BADGE_VARIANT[intent] ?? "neutral"}
-      className="gap-1 rounded-full"
-      title={INTENT_DESCRIPTION[intent]}
-    >
-      <Icon className="h-3 w-3 shrink-0" aria-hidden="true" />
-      {intent}
-    </Badge>
-  );
-}
 
 function ScoreBar({ score }: { score: number }) {
   // Tier color comes from a token var (not a hex); the bar width/fill is

@@ -368,6 +368,25 @@ API: [`/api/forms/submit`](../src/app/api/forms/submit/route.ts),
 Two layers of tracking: lightweight page analytics and rich per-buyer intelligence.
 
 ### Page Analytics ([`/analytics`](../src/app/analytics/page.tsx))
+- **Reporting period** — 7 / 30 / 90 days (`?range=`, default 30). Windows are
+  whole UTC days ending today; every KPI card shows its **change against the
+  previous period of the same length** ("New" when there was nothing before,
+  never a divide-by-zero). KPIs: views, visitors, avg. time, link clicks, form
+  responses. Rules (window, change, daily series, axis, sorting, follow-up
+  ranking) are pure and tested in
+  [`src/lib/analytics-overview.ts`](../src/lib/analytics-overview.ts); DB reads
+  in [`src/lib/analytics-queries.ts`](../src/lib/analytics-queries.ts).
+- **Follow up** panel — buyers across every accessible page who are High Intent
+  or Warm right now (`getIntentLabel`, active in the last 14 days), hottest then
+  most recent first, with their signals (CTA, pricing, visits); each opens the
+  page's analytics.
+- **Pages table** — sorted and paged on the server over *all* accessible pages
+  (`?sort=&dir=`, default last viewed first; never-opened pages sink), status
+  filter All / Published / Drafts (`?status=`). Views, visitors and avg. time
+  cover the period; high intent and last viewed are current. All view state
+  lives in the URL.
+- **Page detail** ([`/analytics/[pageId]`](../src/app/analytics/[pageId]/page.tsx))
+  adds a per-page daily views chart with its own 7 / 30 / 90-day selector.
 - **Page views** with duration (`PageView`) and a **views-over-time chart**.
 - **True attention time** — duration counts only visible-tab time via a shared
   tracker ([`src/lib/visible-time.ts`](../src/lib/visible-time.ts)); background
@@ -375,7 +394,6 @@ Two layers of tracking: lightweight page analytics and rich per-buyer intelligen
   out-of-order sends never shrink recorded durations.
 - **Page events** (`PageEvent`) — typed interactions (CTA clicks, downloads,
   shares — a `share` event is recorded when a page is shared with contacts).
-- Per-page stat cards and a sortable table.
 - A non-blocking client tracker
   ([`analytics-tracker`](../src/components/analytics-tracker.tsx)) records views and
   dwell time; write endpoints are rate-limited, only track **published** pages,

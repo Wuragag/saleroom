@@ -11,6 +11,17 @@ import { Badge } from "@/components/ui/badge";
 import { PageContainer } from "@/components/ui/page-container";
 import { PageHeader } from "@/components/ui/page-header";
 import { SectionEngagementPanel } from "@/components/section-engagement-panel";
+import { SegmentedLinks } from "@/components/analytics-range-tabs";
+import { ViewsChart } from "@/components/views-chart";
+import {
+  ANALYTICS_RANGES,
+  DEFAULT_RANGE,
+  RANGE_LABEL,
+  buildDailySeries,
+  parseRange,
+  rangeWindow,
+} from "@/lib/analytics-overview";
+import { dailyViewCounts } from "@/lib/analytics-queries";
 import { highIntentVisitorWhere } from "@/lib/engagement-score";
 import { formatDuration, formatRelativeTime } from "@/lib/format-utils";
 import { prisma } from "@/lib/prisma";
@@ -27,10 +38,14 @@ function formatDate(date: Date) {
 
 export default async function PageAnalyticsDetail({
   params,
+  searchParams,
 }: {
   params: Promise<{ pageId: string }>;
+  searchParams: Promise<{ range?: string }>;
 }) {
   const { pageId } = await params;
+  const range = parseRange((await searchParams).range);
+  const win = rangeWindow(range);
 
   const viewAccess = await checkPageAccess(pageId, "view");
   if (!viewAccess.session) redirect("/auth/signin");
@@ -61,6 +76,7 @@ export default async function PageAnalyticsDetail({
     highIntentCount,
     tabs,
     buyerSessions,
+    daily,
   ] = await Promise.all([
     prisma.pageView.aggregate({
       where: { pageId },
@@ -107,6 +123,7 @@ export default async function PageAnalyticsDetail({
       FROM tv
       LEFT JOIN scroll ON scroll."tabId" = tv."tabId"
     `,
+    dailyViewCounts([pageId], win.start, win.end),
   ]);
 
   const totalViews = viewStats._count.id;
@@ -139,28 +156,24 @@ export default async function PageAnalyticsDetail({
       label: "Last Viewed",
       value: lastViewedAt ? formatRelativeTime(lastViewedAt.toISOString()) : "Not yet",
       icon: "Activity",
-      accent: "hsl(var(--primary))",
       description: "Most recent visit to this page",
     },
     {
       label: "Views",
       value: totalViews.toLocaleString(),
       icon: "Eye",
-      accent: "hsl(var(--chart-1))",
       description: "Total opens — repeat views signal interest",
     },
     {
       label: "Time Spent",
       value: formatDuration(totalDuration),
       icon: "Clock",
-      accent: "hsl(var(--chart-4))",
       description: "Combined viewing time across all visits",
     },
     {
       label: "High Intent",
       value: highIntentCount.toLocaleString(),
       icon: "Target",
-      accent: "hsl(var(--chart-5))",
       description: "Visitors who clicked a CTA, viewed pricing, or scored 70+",
     },
   ];
@@ -235,6 +248,28 @@ export default async function PageAnalyticsDetail({
         </div>
 
         <AnalyticsStatCards cards={statCards} />
+
+        <ViewsChart
+          className="mb-6"
+          points={buildDailySeries(daily, win.start, win.days)}
+          description={`Opens of this page per day, last ${RANGE_LABEL[range]} (UTC)`}
+          emptyText={
+            page.published
+              ? `No views in the last ${RANGE_LABEL[range]}`
+              : "Publish this page to start collecting views"
+          }
+          actions={
+            <SegmentedLinks
+              label="Reporting period"
+              value={range}
+              options={ANALYTICS_RANGES.map((r) => ({
+                value: r,
+                label: RANGE_LABEL[r],
+                href: r === DEFAULT_RANGE ? `/analytics/${page.id}` : `/analytics/${page.id}?range=${r}`,
+              }))}
+            />
+          }
+        />
 
         <div className="mb-6">
           <SectionEngagementPanel sections={sections} />
